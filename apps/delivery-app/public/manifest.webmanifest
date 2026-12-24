@@ -1,0 +1,10 @@
+{
+  "name": "GrocDash Rider — Delivery Partner App",
+  "short_name": "GrocDash Rider",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09251A",
+  "theme_color": "#123C2A",
+  "description": "Manage shifts, incoming delivery offers, live GPS updates, OTP handovers, and earnings.",
+  "icons": []
+}

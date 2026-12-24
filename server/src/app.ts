@@ -1,0 +1,107 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import morgan from 'morgan';
+import rateLimit from 'express-rate-limit';
+import { env } from './config/env.js';
+import { errorHandler, notFoundHandler, noSqlSanitizer } from './middleware/validate.js';
+import authRoutes from './modules/auth.routes.js';
+import catalogRoutes from './modules/catalog.routes.js';
+import cartRoutes from './modules/cart.routes.js';
+import orderRoutes from './modules/order.routes.js';
+import storeRoutes from './modules/store.routes.js';
+import deliveryRoutes from './modules/delivery.routes.js';
+import adminRoutes from './modules/admin.routes.js';
+import featuresRoutes from './modules/features.routes.js';
+import { publicRecruitmentRouter, adminRecruitmentRouter } from './modules/recruitment.routes.js';
+import { isLiveRazorpayConfigured } from './services/payment.service.js';
+
+export function createApp() {
+  const app = express();
+
+  app.set('trust proxy', 1);
+
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: false,
+    })
+  );
+
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (env.CLIENT_URLS.includes(origin) || origin.endsWith('.vercel.app') || /^http:\/\/localhost:\d+$/.test(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error('Not allowed by CORS'));
+      },
+      credentials: true,
+    })
+  );
+
+  app.use(
+    express.json({
+      limit: '2mb',
+      verify: (req: any, _res, buf) => {
+        req.rawBody = buf.toString('utf8');
+      },
+    })
+  );
+  app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+  app.use(cookieParser());
+  app.use(noSqlSanitizer);
+
+  if (env.NODE_ENV !== 'test') {
+    app.use(morgan('dev'));
+    const limiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 600,
+      standardHeaders: true,
+      legacyHeaders: false,
+    });
+    app.use(env.API_PREFIX, limiter);
+  }
+
+  // Health & integration status endpoint (transparent about demo vs live adapters)
+  app.get(`${env.API_PREFIX}/health`, (_req, res) => {
+    res.json({
+      success: true,
+      data: {
+        status: 'ok',
+        service: 'grocdash-api',
+        version: '1.0.0',
+        environment: env.NODE_ENV,
+        demoMode: env.DEMO_MODE,
+        integrations: {
+          payments: isLiveRazorpayConfigured() ? 'razorpay-live' : 'demo-gateway-hmac',
+          ai: env.GEMINI_API_KEY ? 'gemini' : env.OPENAI_API_KEY ? 'openai' : 'catalog-grounded-fallback',
+          queue: env.REDIS_URL ? 'redis-bullmq' : 'in-process-scheduler',
+          maps: env.GOOGLE_MAPS_API_KEY ? 'google-maps' : 'haversine-eta',
+          storage: env.CLOUDINARY_CLOUD_NAME ? 'cloudinary' : 'dynamic-svg-assets',
+        },
+        timestamp: new Date().toISOString(),
+      },
+    });
+  });
+
+  app.use(`${env.API_PREFIX}/auth`, authRoutes);
+  app.use(`${env.API_PREFIX}`, catalogRoutes);
+  app.use(`${env.API_PREFIX}/cart`, cartRoutes);
+  app.use(`${env.API_PREFIX}/orders`, orderRoutes);
+  app.use(`${env.API_PREFIX}/store`, storeRoutes);
+  app.use(`${env.API_PREFIX}/delivery`, deliveryRoutes);
+  app.use(`${env.API_PREFIX}/admin/delivery-partner`, adminRecruitmentRouter);
+  app.use(`${env.API_PREFIX}/delivery-partner`, publicRecruitmentRouter);
+  app.use(`/api/admin/delivery-partner`, adminRecruitmentRouter);
+  app.use(`/api/delivery-partner`, publicRecruitmentRouter);
+  app.use(`${env.API_PREFIX}/admin`, adminRoutes);
+  app.use(`${env.API_PREFIX}`, featuresRoutes);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

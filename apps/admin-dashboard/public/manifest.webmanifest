@@ -1,0 +1,10 @@
+{
+  "name": "GrocDash Super Admin Console",
+  "short_name": "GrocDash Admin",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F4F6F1",
+  "theme_color": "#123C2A",
+  "description": "Central operations console for GrocDash stores, riders, recruitment, payouts, and config.",
+  "icons": []
+}

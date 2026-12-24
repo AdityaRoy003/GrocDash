@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+Thumbs.db
+playwright-report/
+test-results/
+server/uploads/
+server/private-uploads/
+.vscode/
+.idea/

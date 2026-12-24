@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Allow: /delivery-partner
+Allow: /delivery-partner/apply
+Allow: /shop
+Disallow: /admin
+Disallow: /profile
+Disallow: /checkout
+Disallow: /api/
+
+Sitemap: https://grocdash.in/sitemap.xml

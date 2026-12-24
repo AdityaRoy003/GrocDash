@@ -1,0 +1,10 @@
+{
+  "name": "GrocDash Store Partner Portal",
+  "short_name": "GrocDash Store",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F4F6F1",
+  "theme_color": "#123C2A",
+  "description": "Manage incoming store orders, picking, packing, inventory, batches, and analytics.",
+  "icons": []
+}

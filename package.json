@@ -1,0 +1,36 @@
+{
+  "name": "grocdash-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GrocDash — AI-Powered 3D Hyperlocal Grocery & Daily Essentials Delivery Platform",
+  "workspaces": [
+    "packages/*",
+    "server",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently --kill-others --names \"SERVER,CUSTOMER,ADMIN,STORE,DELIVERY\" --prefix-colors \"bgGreen.bold,cyan.bold,magenta.bold,yellow.bold,blue.bold\" \"npm run dev:server\" \"npm run dev:customer\" \"npm run dev:admin\" \"npm run dev:store\" \"npm run dev:delivery\"",
+    "dev:frontend": "concurrently --kill-others --names \"CUSTOMER,ADMIN,STORE,DELIVERY\" --prefix-colors \"cyan.bold,magenta.bold,yellow.bold,blue.bold\" \"npm run dev:customer\" \"npm run dev:admin\" \"npm run dev:store\" \"npm run dev:delivery\"",
+    "dev:server": "npm run dev --workspace=server",
+    "dev:customer": "npm run dev --workspace=apps/customer-web",
+    "dev:admin": "npm run dev --workspace=apps/admin-dashboard",
+    "dev:store": "npm run dev --workspace=apps/store-dashboard",
+    "dev:delivery": "npm run dev --workspace=apps/delivery-app",
+    "build:packages": "npm run build --workspace=packages/shared-types && npm run build --workspace=packages/validation && npm run build --workspace=packages/api-client",
+    "build:server": "npm run build --workspace=server",
+    "build:apps": "npm run build --workspace=apps/customer-web && npm run build --workspace=apps/store-dashboard && npm run build --workspace=apps/delivery-app && npm run build --workspace=apps/admin-dashboard",
+    "build": "npm run build:packages && npm run build:server && npm run build:apps",
+    "start": "npm run start --workspace=server",
+    "seed": "npm run seed --workspace=server",
+    "test": "npm run test:server",
+    "test:server": "npm run test --workspace=server",
+    "test:e2e": "npx playwright test",
+    "typecheck": "npm run build:packages && npm run typecheck --workspace=server && npm run typecheck --workspace=apps/customer-web && npm run typecheck --workspace=apps/store-dashboard && npm run typecheck --workspace=apps/delivery-app && npm run typecheck --workspace=apps/admin-dashboard"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

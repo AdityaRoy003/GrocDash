@@ -1,0 +1,36 @@
+version: '3.9'
+
+services:
+  mongo:
+    image: mongo:7
+    container_name: grocdash-mongo
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo_data:/data/db
+    command: ['--replSet', 'rs0', '--bind_ip_all']
+
+  redis:
+    image: redis:7-alpine
+    container_name: grocdash-redis
+    ports:
+      - '6379:6379'
+
+  api:
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile.server
+    container_name: grocdash-api
+    ports:
+      - '5000:5000'
+    env_file:
+      - ../.env.example
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/grocdash
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      - mongo
+      - redis
+
+volumes:
+  mongo_data:

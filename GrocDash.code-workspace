@@ -1,0 +1,64 @@
+{
+  "folders": [
+    {
+      "name": "GrocDash (Root)",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/.git": true,
+      "**/node_modules": true,
+      "**/dist": true
+    },
+    "search.exclude": {
+      "**/node_modules": true,
+      "**/dist": true,
+      "**/package-lock.json": true
+    },
+    "typescript.tsdk": "node_modules/typescript/lib",
+    "editor.formatOnSave": true,
+    "terminal.integrated.defaultProfile.windows": "PowerShell"
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "GrocDash: Start All Apps (dev)",
+        "type": "shell",
+        "command": "npm run dev",
+        "problemMatcher": [],
+        "group": {
+          "kind": "build",
+          "isDefault": true
+        }
+      },
+      {
+        "label": "GrocDash: Build All",
+        "type": "shell",
+        "command": "npm run build",
+        "problemMatcher": []
+      },
+      {
+        "label": "GrocDash: Run Tests",
+        "type": "shell",
+        "command": "npm test",
+        "problemMatcher": []
+      },
+      {
+        "label": "GrocDash: Seed Database",
+        "type": "shell",
+        "command": "npm run seed",
+        "problemMatcher": []
+      }
+    ]
+  },
+  "extensions": {
+    "recommendations": [
+      "dbaeumer.vscode-eslint",
+      "esbenp.prettier-vscode",
+      "bradlc.vscode-tailwindcss",
+      "mongodb.mongodb-vscode"
+    ]
+  }
+}
