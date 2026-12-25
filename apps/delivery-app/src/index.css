@@ -15,11 +15,12 @@
   }
 }
 
-@media (max-width: 767px) {
-  input,
-  select,
-  textarea {
-    font-size: 16px !important;
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 767px) {
+    input,
+    textarea {
+      font-size: 16px;
+    }
   }
 }
 
@@ -28,6 +29,49 @@
 }
 .pt-safe {
   padding-top: env(safe-area-inset-top);
+}
+
+/* Full-surface Night Shift Dark Mode for GrocDash Rider */
+.rider-dark {
+  background-color: #091d14;
+  color: #edf5ef;
+}
+.rider-dark .bg-white {
+  background-color: #10291e !important;
+  color: #edf5ef;
+  border-color: rgba(168, 230, 76, 0.14) !important;
+}
+.rider-dark .bg-\[\#F4F6F1\] {
+  background-color: #153527 !important;
+  color: #e4efe7;
+}
+.rider-dark .text-\[\#18251C\],
+.rider-dark .text-\[\#123C2A\] {
+  color: #eaf5ed;
+}
+.rider-dark .text-\[\#778078\],
+.rider-dark .text-\[\#556058\] {
+  color: #9bb5a3;
+}
+.rider-dark input,
+.rider-dark select,
+.rider-dark textarea {
+  background-color: #0c2218 !important;
+  color: #edf5ef !important;
+  border-color: rgba(168, 230, 76, 0.25) !important;
+}
+.rider-dark input::placeholder,
+.rider-dark textarea::placeholder {
+  color: #7ea08a !important;
+}
+.rider-dark .border-\[\#123C2A\]\/8,
+.rider-dark .border-\[\#123C2A\]\/10,
+.rider-dark .border-\[\#123C2A\]\/12,
+.rider-dark .border-\[\#123C2A\]\/15 {
+  border-color: rgba(168, 230, 76, 0.18) !important;
+}
+.rider-dark .bg-\[\#123C2A\]\/8 {
+  background-color: rgba(168, 230, 76, 0.12) !important;
 }
 
 /* Custom sleek scrollbar */

@@ -19,11 +19,13 @@ import {
   SupportTicket,
   Order,
   Store,
+  User,
 } from '../models/index.js';
 import { authenticate, optionalAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { AppError, asyncHandler, escapeRegex, generateInviteCode } from '../utils/helpers.js';
 import { runAIShoppingAssistant, computeSmartBasketForUser, searchRealCatalogForAI } from '../services/ai.service.js';
+import { createNotification } from '../services/notification.service.js';
 import { emitToGroupCart } from '../sockets/index.js';
 import { buildCartSummary } from './cart.routes.js';
 
@@ -481,7 +483,22 @@ router.patch(
   authenticate,
   asyncHandler(async (req, res) => {
     await Notification.updateMany({ userId: req.user!.userId, isRead: false }, { isRead: true });
-    res.json({ success: true, data: { updated: true } });
+    res.json({ success: true, data: { updated: true, unreadCount: 0 } });
+  })
+);
+
+router.patch(
+  '/notifications/:id/read',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const updated = await Notification.findOneAndUpdate(
+      { _id: req.params.id, userId: req.user!.userId },
+      { $set: { isRead: true } },
+      { new: true }
+    );
+    if (!updated) throw new AppError('Notification not found', 404);
+    const unreadCount = await Notification.countDocuments({ userId: req.user!.userId, isRead: false });
+    res.json({ success: true, data: { _id: String(updated._id), isRead: true, unreadCount } });
   })
 );
 
@@ -489,7 +506,10 @@ router.get(
   '/support-tickets',
   authenticate,
   asyncHandler(async (req, res) => {
-    const tickets = await SupportTicket.find({ userId: req.user!.userId }).sort({ createdAt: -1 }).lean();
+    const tickets = await SupportTicket.find({ userId: req.user!.userId })
+      .populate('orderId', 'orderNumber status storeName pricing.grandTotalPaise createdAt')
+      .sort({ createdAt: -1 })
+      .lean();
     res.json({ success: true, data: tickets });
   })
 );
@@ -499,12 +519,23 @@ router.post(
   authenticate,
   validate(supportTicketSchema),
   asyncHandler(async (req, res) => {
+    let linkedOrderNumber = '';
+    if (req.body.orderId) {
+      const order = await Order.findOne({ _id: req.body.orderId, customerId: req.user!.userId })
+        .select('orderNumber')
+        .lean();
+      if (!order) throw new AppError('Order not found for this account', 404);
+      linkedOrderNumber = order.orderNumber;
+    }
+
     const ticket = await SupportTicket.create({
       ticketNumber: `TKT-${Date.now().toString(36).toUpperCase()}`,
       userId: req.user!.userId,
-      orderId: req.body.orderId,
+      orderId: req.body.orderId || undefined,
+      itemContext: req.body.itemContext || undefined,
       subject: req.body.subject,
       category: req.body.category,
+      priority: req.body.orderId ? 'HIGH' : 'MEDIUM',
       messages: [
         {
           senderId: req.user!.userId,
@@ -515,6 +546,29 @@ router.post(
         },
       ],
     });
+
+    const staff = await User.find({
+      role: { $in: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT_AGENT'] },
+      isActive: true,
+    })
+      .select('_id')
+      .limit(20)
+      .lean();
+
+    const itemHint = req.body.itemContext?.name ? ` • Item: ${req.body.itemContext.name}` : '';
+    const orderHint = linkedOrderNumber ? ` (${linkedOrderNumber}${itemHint})` : '';
+    await Promise.all(
+      staff.map((u) =>
+        createNotification({
+          userId: String(u._id),
+          title: `New ticket ${ticket.ticketNumber}${orderHint}`,
+          message: req.body.subject,
+          type: 'SYSTEM',
+          link: '/?tab=tickets',
+        })
+      )
+    );
+
     res.status(201).json({ success: true, data: ticket });
   })
 );

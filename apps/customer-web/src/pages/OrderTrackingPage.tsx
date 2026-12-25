@@ -1,10 +1,11 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, CheckCircle2, Clock, Copy, MapPin, Phone, Printer, Truck, Box } from 'lucide-react';
-import { Badge, Card, OrderStatusBadge, Skeleton } from '@grocdash/ui';
+import { ArrowLeft, Check, CheckCircle2, Clock, Copy, HelpCircle, MapPin, Phone, Printer, Truck, Box } from 'lucide-react';
+import { Badge, Button, Card, OrderStatusBadge, Skeleton } from '@grocdash/ui';
 import { formatINR, ORDER_STATUS_LABELS, type OrderStatus } from '@grocdash/shared-types';
 import { api, getSocket } from '../lib/api';
+import { OrderSupportModal } from '../components/OrderSupportModal';
 
 const Delivery3DVisualizer = React.lazy(() =>
   import('../components/three/GrocDash3D').then((m) => ({ default: m.Delivery3DVisualizer }))
@@ -26,6 +27,7 @@ export function OrderTrackingPage() {
   const [liveCoords, setLiveCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [show3D, setShow3D] = useState(true);
   const [copiedOtp, setCopiedOtp] = useState(false);
+  const [supportItemKey, setSupportItemKey] = useState<string | null>(null);
 
   const { data: order, isLoading } = useQuery({
     queryKey: ['order', id],
@@ -192,7 +194,12 @@ export function OrderTrackingPage() {
           </Card>
 
           <Card className="p-5 space-y-3">
-            <h3 className="font-extrabold text-[#18251C]">Items ({order.items.length})</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-extrabold text-[#18251C]">Items ({order.items.length})</h3>
+              <Button size="xs" variant="outline" onClick={() => setSupportItemKey('ENTIRE_ORDER')}>
+                <HelpCircle className="w-3.5 h-3.5" /> Order Support
+              </Button>
+            </div>
             <div className="divide-y divide-[#123C2A]/6">
               {order.items.map((item: any, idx: number) => (
                 <div key={idx} className="py-2 flex items-center justify-between text-xs gap-2">
@@ -203,7 +210,16 @@ export function OrderTrackingPage() {
                       <div className="text-[#778078]">{item.quantity} × {item.unitLabel}</div>
                     </div>
                   </div>
-                  <span className="font-extrabold shrink-0">{formatINR(item.lineTotalPaise)}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setSupportItemKey(String(item.variantSku || item.productId || idx))}
+                      className="text-[11px] font-bold text-[#123C2A] hover:underline cursor-pointer"
+                    >
+                      Help
+                    </button>
+                    <span className="font-extrabold">{formatINR(item.lineTotalPaise)}</span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -221,6 +237,12 @@ export function OrderTrackingPage() {
           </Card>
         </div>
       </div>
+
+      <OrderSupportModal
+        order={supportItemKey ? order : null}
+        initialItemKey={supportItemKey || undefined}
+        onClose={() => setSupportItemKey(null)}
+      />
     </div>
   );
 }

@@ -15,11 +15,12 @@
   }
 }
 
-@media (max-width: 767px) {
-  input,
-  select,
-  textarea {
-    font-size: 16px !important;
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 767px) {
+    input,
+    textarea {
+      font-size: 16px;
+    }
   }
 }
 
@@ -28,6 +29,36 @@
 }
 .pt-safe {
   padding-top: env(safe-area-inset-top);
+}
+
+/* Full-surface Store Console Dark Mode */
+.store-dark {
+  background-color: #0b1912;
+  color: #edf5ef;
+}
+.store-dark .bg-\[\#F4F6F1\],
+.store-dark .bg-\[\#F4F6F2\] {
+  background-color: #0f241a !important;
+  color: #e4efe7;
+}
+.store-dark .bg-white {
+  background-color: #132c20 !important;
+  color: #edf5ef;
+  border-color: rgba(168, 230, 76, 0.14) !important;
+}
+.store-dark .text-\[\#18251C\],
+.store-dark .text-\[\#123C2A\] {
+  color: #ebf6ee;
+}
+.store-dark .text-\[\#778078\],
+.store-dark .text-\[\#556058\] {
+  color: #9bb5a3;
+}
+.store-dark input,
+.store-dark textarea {
+  background-color: #0c1f16 !important;
+  color: #edf5ef !important;
+  border-color: rgba(168, 230, 76, 0.24) !important;
 }
 
 /* Custom sleek scrollbar */

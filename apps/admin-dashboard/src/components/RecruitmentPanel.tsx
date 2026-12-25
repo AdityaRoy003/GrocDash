@@ -191,13 +191,13 @@ export function RecruitmentPanel({ onNotice }: { onNotice: (msg: string) => void
             <StatCard label="Active Riders" value={k.activeDeliveryPartners ?? 0} accent="lime" />
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-nowrap overflow-x-auto no-scrollbar gap-2 pb-0.5">
             {['ALL', 'PENDING_REVIEW', 'DOCUMENT_VERIFICATION', 'ADDITIONAL_INFORMATION_REQUIRED', 'APPROVED', 'REJECTED'].map((s) => (
               <button
                 key={s}
                 type="button"
                 onClick={() => setStatusFilter(s)}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
+                className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer ${
                   statusFilter === s ? 'bg-[#123C2A] text-[#A8E64C]' : 'bg-white border border-[#123C2A]/12 text-[#556058]'
                 }`}
               >
@@ -206,7 +206,49 @@ export function RecruitmentPanel({ onNotice }: { onNotice: (msg: string) => void
             ))}
           </div>
 
-          <Card className="p-5 overflow-x-auto">
+          <div className="md:hidden space-y-2.5">
+            {applications.length === 0 ? (
+              <Card className="p-6 text-center text-xs text-[#778078]">No delivery partner applications in this view yet.</Card>
+            ) : (
+              applications.map((a: any) => (
+                <Card key={a._id} className="p-4 text-xs space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-mono font-bold text-[#123C2A]">{a.applicantId}</div>
+                      <div className="font-bold text-[#18251C]">{a.fullName}</div>
+                    </div>
+                    <Badge
+                      tone={
+                        ['APPROVED', 'ONBOARDING', 'ACTIVE'].includes(a.applicationStatus)
+                          ? 'lime'
+                          : a.applicationStatus === 'REJECTED'
+                            ? 'red'
+                            : 'amber'
+                      }
+                    >
+                      {a.applicationStatus.replace(/_/g, ' ')}
+                    </Badge>
+                  </div>
+                  <div className="text-[#778078]">{a.city} • {a.vehicleDetails?.vehicleType} • <span className="font-mono">{a.phoneMasked}</span></div>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      setSelected(a);
+                      setNotes(a.verificationNotes || '');
+                      setRejectReason(a.rejectionReason || '');
+                      setMissingDocs(a.missingDocuments || []);
+                      setProvisionResult('');
+                    }}
+                  >
+                    <Eye className="w-3.5 h-3.5" /> Review Application
+                  </Button>
+                </Card>
+              ))
+            )}
+          </div>
+
+          <Card className="hidden md:block p-5 overflow-x-auto">
             {applications.length === 0 ? (
               <p className="text-sm text-[#778078] py-8 text-center">No delivery partner applications in this view yet.</p>
             ) : (
@@ -268,11 +310,57 @@ export function RecruitmentPanel({ onNotice }: { onNotice: (msg: string) => void
           </Card>
         </>
       ) : (
-        <Card className="p-5 overflow-x-auto">
-          {!enquiries?.length ? (
-            <p className="text-sm text-[#778078] py-8 text-center">No store partnership enquiries yet.</p>
-          ) : (
-            <table className="w-full text-xs text-left">
+        <>
+          {/* Mobile Store Enquiries Cards */}
+          <div className="md:hidden space-y-2.5">
+            {!enquiries?.length ? (
+              <Card className="p-6 text-center text-xs text-[#778078]">No store partnership enquiries yet.</Card>
+            ) : (
+              enquiries.map((e: any) => (
+                <Card key={e._id} className="p-4 text-xs space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#18251C] truncate">{e.storeName}</div>
+                      <div className="text-[#778078] truncate">{e.ownerName} • {e.city} ({e.pincode})</div>
+                    </div>
+                    <Badge
+                      tone={
+                        ['APPROVED', 'ONBOARDING'].includes(e.status)
+                          ? 'lime'
+                          : e.status === 'REJECTED'
+                            ? 'red'
+                            : e.status === 'VERIFIED'
+                              ? 'green'
+                              : 'amber'
+                      }
+                    >
+                      {e.status}
+                    </Badge>
+                  </div>
+                  <div className="text-[#556058] truncate">{e.storeType} • {e.email}</div>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      setSelectedStore(e);
+                      setStoreNotes(e.notes || '');
+                      setStoreRejectReason(e.rejectionReason || '');
+                      setStorePassword('');
+                      setStoreResult('');
+                    }}
+                  >
+                    <Eye className="w-3.5 h-3.5" /> Review & Verify
+                  </Button>
+                </Card>
+              ))
+            )}
+          </div>
+
+          <Card className="hidden md:block p-5 overflow-x-auto">
+            {!enquiries?.length ? (
+              <p className="text-sm text-[#778078] py-8 text-center">No store partnership enquiries yet.</p>
+            ) : (
+              <table className="w-full min-w-[640px] text-xs text-left">
               <thead className="text-[#778078] border-b">
                 <tr>
                   <th className="py-2 pr-3">Store Name</th>
@@ -330,7 +418,8 @@ export function RecruitmentPanel({ onNotice }: { onNotice: (msg: string) => void
               </tbody>
             </table>
           )}
-        </Card>
+          </Card>
+        </>
       )}
 
       {/* Detailed Review & Account Provisioning Modal */}

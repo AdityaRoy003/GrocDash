@@ -388,6 +388,47 @@ router.post(
   })
 );
 
+router.patch(
+  '/addresses/:id',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const allowed: Record<string, unknown> = {};
+    for (const k of ['label', 'recipientName', 'phone', 'line1', 'line2', 'landmark', 'city', 'state', 'pincode']) {
+      if (req.body[k] !== undefined) allowed[k] = req.body[k];
+    }
+    if (req.body.lat !== undefined && req.body.lng !== undefined) {
+      allowed.location = { lat: Number(req.body.lat), lng: Number(req.body.lng) };
+    }
+    const addr = await Address.findOneAndUpdate(
+      { _id: req.params.id, userId: req.user!.userId, deletedAt: null },
+      allowed,
+      { new: true }
+    );
+    if (!addr) throw new AppError('Address not found', 404);
+    res.json({ success: true, data: addr });
+  })
+);
+
+router.post(
+  '/change-password',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const { currentPassword, newPassword } = req.body;
+    if (!newPassword || String(newPassword).length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      throw new AppError('New password must be at least 8 characters with a letter and number.', 400);
+    }
+    const user = await User.findById(req.user!.userId).select('+passwordHash');
+    if (!user) throw new AppError('User not found', 404);
+    if (user.passwordHash) {
+      const ok = await bcrypt.compare(String(currentPassword || ''), user.passwordHash);
+      if (!ok) throw new AppError('Current password is incorrect', 400);
+    }
+    user.passwordHash = await bcrypt.hash(String(newPassword), 10);
+    await user.save();
+    res.json({ success: true, message: 'Password updated successfully.', data: { updated: true } });
+  })
+);
+
 router.delete(
   '/addresses/:id',
   authenticate,

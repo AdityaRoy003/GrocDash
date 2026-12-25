@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { GrocDashLogo, Button, Card, Input, StatusBanner } from '@grocdash/ui';
 import { api, isDemoMode } from '../lib/api';
+import { clearGuestCart, getGuestItems } from '../lib/guestCart';
 import { pushToast, setCart, setUser } from '../store';
 
 export function AuthPage() {
@@ -17,17 +18,28 @@ export function AuthPage() {
   const [form, setForm] = useState({ name: '', email: '', phone: '', password: '' });
   const [otp, setOtp] = useState('');
   const [otpPreview, setOtpPreview] = useState('');
+  const [resetPreviewToken, setResetPreviewToken] = useState('');
 
   async function finishAuth(data: any) {
     api.setTokens(data.accessToken, data.refreshToken);
     dispatch(setUser(data.user));
+    const guestItems = getGuestItems();
     try {
-      const cartRes = await api.get<any>('/cart');
-      dispatch(setCart(cartRes.data));
+      if (guestItems.length > 0) {
+        const merged = await api.post<any>('/cart/bulk-add', {
+          items: guestItems.map((i) => ({ productId: i.productId, variantSku: i.variantSku, quantity: i.quantity })),
+        });
+        clearGuestCart();
+        dispatch(setCart(merged.data.cart));
+        dispatch(pushToast({ message: `Welcome, ${data.user.name}! Merged ${merged.data.added.length} guest basket item(s).` }));
+      } else {
+        const cartRes = await api.get<any>('/cart');
+        dispatch(setCart(cartRes.data));
+        dispatch(pushToast({ message: `Welcome, ${data.user.name}!` }));
+      }
     } catch {
-      // ignore
+      dispatch(pushToast({ message: `Welcome, ${data.user.name}!` }));
     }
-    dispatch(pushToast({ message: `Welcome, ${data.user.name}!` }));
     navigate(nextPath);
   }
 
@@ -48,6 +60,7 @@ export function AuthPage() {
         await finishAuth(res.data);
       } else if (mode === 'forgot') {
         const res = await api.post<any>('/auth/forgot-password', { email: form.email });
+        if (res.data?.devResetToken) setResetPreviewToken(res.data.devResetToken);
         dispatch(pushToast({ message: res.message || 'Reset link generated', tone: 'info' }));
       }
     } catch (err: any) {
@@ -142,6 +155,21 @@ export function AuthPage() {
               <Button type="submit" size="lg" className="w-full" loading={loading}>
                 {mode === 'login' ? 'Log In' : mode === 'register' ? 'Create Account' : 'Send Reset Link'}
               </Button>
+              {mode === 'forgot' && (
+                <div className="space-y-2">
+                  {resetPreviewToken && (
+                    <StatusBanner tone="amber">
+                      <span className="truncate">Dev Reset Token ready.</span>
+                      <Link to={`/reset-password?token=${encodeURIComponent(resetPreviewToken)}`} className="font-bold underline shrink-0">
+                        Open Reset Form →
+                      </Link>
+                    </StatusBanner>
+                  )}
+                  <Link to="/reset-password" className="block text-xs font-semibold text-[#123C2A] hover:underline text-center">
+                    Already have a reset token? Reset password →
+                  </Link>
+                </div>
+              )}
               {mode === 'login' && (
                 <button type="button" onClick={() => setMode('forgot')} className="text-xs font-semibold text-[#123C2A] hover:underline w-full text-center cursor-pointer">
                   Forgot password?

@@ -15,11 +15,12 @@
   }
 }
 
-@media (max-width: 767px) {
-  input,
-  select,
-  textarea {
-    font-size: 16px !important;
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 767px) {
+    input,
+    textarea {
+      font-size: 16px;
+    }
   }
 }
 
@@ -28,6 +29,42 @@
 }
 .pt-safe {
   padding-top: env(safe-area-inset-top);
+}
+
+/* Full-surface Enterprise Admin Dark Mode */
+.admin-dark {
+  background-color: #0b1912;
+  color: #edf5ef;
+}
+.admin-dark .bg-\[\#F4F6F1\],
+.admin-dark .bg-\[\#F4F6F2\] {
+  background-color: #0f241a !important;
+  color: #e4efe7;
+}
+.admin-dark .bg-white {
+  background-color: #132c20 !important;
+  color: #edf5ef;
+  border-color: rgba(168, 230, 76, 0.14) !important;
+}
+.admin-dark .text-\[\#18251C\],
+.admin-dark .text-\[\#123C2A\] {
+  color: #ebf6ee;
+}
+.admin-dark .text-\[\#778078\],
+.admin-dark .text-\[\#556058\] {
+  color: #9bb5a3;
+}
+.admin-dark input,
+.admin-dark textarea {
+  background-color: #0c1f16 !important;
+  color: #edf5ef !important;
+  border-color: rgba(168, 230, 76, 0.24) !important;
+}
+.admin-dark .border-\[\#123C2A\]\/8,
+.admin-dark .border-\[\#123C2A\]\/10,
+.admin-dark .border-\[\#123C2A\]\/12,
+.admin-dark .border-\[\#123C2A\]\/15 {
+  border-color: rgba(168, 230, 76, 0.16) !important;
 }
 
 /* Custom sleek scrollbar */

@@ -26,7 +26,7 @@ import {
   Baby,
   UtensilsCrossed,
 } from 'lucide-react';
-import { Button, Input, Modal, StatusBanner, GrocDashLogo } from '@grocdash/ui';
+import { Button, Input, Modal, Select, StatusBanner, GrocDashLogo } from '@grocdash/ui';
 import { api } from '../lib/api';
 import { PublicNav } from '../components/landing/PublicNav';
 
@@ -629,19 +629,17 @@ export function LandingPage() {
           <div className="grid sm:grid-cols-3 gap-3">
             <Input label="City" required value={enquiry.city} onChange={(e) => setEnquiry({ ...enquiry, city: e.target.value })} />
             <Input label="Pincode" required maxLength={6} value={enquiry.pincode} onChange={(e) => setEnquiry({ ...enquiry, pincode: e.target.value.replace(/\D/g, '') })} />
-            <div>
-              <label className="block text-xs font-semibold text-[#18251C] mb-1.5">Store Type</label>
-              <select
-                value={enquiry.storeType}
-                onChange={(e) => setEnquiry({ ...enquiry, storeType: e.target.value })}
-                className="w-full h-11 px-3 rounded-xl border border-[#123C2A]/15 text-sm bg-white"
-              >
-                <option value="KIRANA">Kirana Shop</option>
-                <option value="SUPERMARKET">Supermarket</option>
-                <option value="ORGANIC">Organic Store</option>
-                <option value="DARK_STORE">Dark Store</option>
-              </select>
-            </div>
+            <Select
+              label="Store Type"
+              value={enquiry.storeType}
+              onChange={(val) => setEnquiry({ ...enquiry, storeType: val })}
+              options={[
+                { value: 'KIRANA', label: 'Kirana Shop' },
+                { value: 'SUPERMARKET', label: 'Supermarket' },
+                { value: 'ORGANIC', label: 'Organic Store' },
+                { value: 'DARK_STORE', label: 'Dark Store' },
+              ]}
+            />
           </div>
           <textarea
             rows={3}

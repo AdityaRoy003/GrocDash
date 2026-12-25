@@ -7,18 +7,23 @@ import {
   Category,
   Brand,
   Inventory,
+  InventoryBatch,
   Order,
+  Delivery,
   Payment,
   Refund,
   Coupon,
   DeliveryZone,
   SupportTicket,
   AuditLog,
+  Notification,
   PlatformConfig,
   Wallet,
   WalletTransaction,
   RiderPayout,
   RiderIncentive,
+  DeliveryPartnerApplication,
+  StorePartnerEnquiry,
 } from '../models/index.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
@@ -31,34 +36,59 @@ const router = Router();
 
 router.use(authenticate, authorize('SUPER_ADMIN', 'ADMIN', 'SUPPORT_AGENT'));
 
-// Real DB Overview KPIs & Charts
+// Real DB Overview KPIs & Charts with Date Range, Store Filter & Period Comparison
 router.get(
   '/overview',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const daysRaw = Number(req.query.days || 14);
+    const days = [1, 7, 14, 30, 90].includes(daysRaw) ? daysRaw : 14;
+    const storeIdFilter = typeof req.query.storeId === 'string' && req.query.storeId && req.query.storeId !== 'ALL' ? req.query.storeId : undefined;
+
+    const now = Date.now();
+    const startCurrent = new Date(now - days * 86400_000);
+    const startPrev = new Date(now - days * 2 * 86400_000);
+
+    const orderFilter: any = { status: { $nin: ['PAYMENT_FAILED'] }, createdAt: { $gte: startCurrent } };
+    const prevOrderFilter: any = { status: { $nin: ['PAYMENT_FAILED', 'CANCELLED'] }, createdAt: { $gte: startPrev, $lt: startCurrent } };
+    if (storeIdFilter) {
+      orderFilter.storeId = storeIdFilter;
+      prevOrderFilter.storeId = storeIdFilter;
+    }
+
     const [
       totalOrders,
       totalCustomers,
+      newCustomers,
+      prevNewCustomers,
       activeStores,
       activeRiders,
       pendingOrders,
       cancelledOrders,
       pendingRefunds,
       lowStockAlerts,
+      outOfStockSkus,
       orders,
+      prevOrders,
       stores,
       categories,
+      pendingApps,
     ] = await Promise.all([
-      Order.countDocuments(),
+      Order.countDocuments(storeIdFilter ? { storeId: storeIdFilter, createdAt: { $gte: startCurrent } } : { createdAt: { $gte: startCurrent } }),
       User.countDocuments({ role: 'CUSTOMER', deletedAt: null }),
+      User.countDocuments({ role: 'CUSTOMER', deletedAt: null, createdAt: { $gte: startCurrent } }),
+      User.countDocuments({ role: 'CUSTOMER', deletedAt: null, createdAt: { $gte: startPrev, $lt: startCurrent } }),
       Store.countDocuments({ isActive: true, verificationStatus: 'VERIFIED' }),
       User.countDocuments({ role: 'DELIVERY_PARTNER', isActive: true, 'riderProfile.isOnline': true }),
-      Order.countDocuments({ status: { $in: ['PAYMENT_CONFIRMED', 'ACCEPTED', 'PICKING', 'PACKED', 'ASSIGNED'] } }),
-      Order.countDocuments({ status: 'CANCELLED' }),
+      Order.countDocuments({ ...(storeIdFilter ? { storeId: storeIdFilter } : {}), status: { $in: ['PAYMENT_CONFIRMED', 'ACCEPTED', 'PICKING', 'PACKED', 'ASSIGNED'] } }),
+      Order.countDocuments({ ...(storeIdFilter ? { storeId: storeIdFilter } : {}), status: 'CANCELLED', createdAt: { $gte: startCurrent } }),
       Refund.countDocuments({ status: 'PENDING' }),
-      Inventory.countDocuments({ $expr: { $lte: ['$availableQty', '$lowStockThreshold'] } }),
-      Order.find({ status: { $nin: ['PAYMENT_FAILED'] } }).sort({ createdAt: -1 }).limit(300).lean(),
-      Store.find().select('name code address verificationStatus currentActiveOrders').lean(),
+      Inventory.countDocuments({ ...(storeIdFilter ? { storeId: storeIdFilter } : {}), $expr: { $lte: ['$availableQty', '$lowStockThreshold'] } }),
+      Inventory.countDocuments({ ...(storeIdFilter ? { storeId: storeIdFilter } : {}), availableQty: { $lte: 0 } }),
+      Order.find(orderFilter).sort({ createdAt: -1 }).limit(1000).lean(),
+      Order.find(prevOrderFilter).select('pricing.grandTotalPaise pricing.commissionPaise pricing.platformFeePaise').lean(),
+      Store.find().select('name code address verificationStatus currentActiveOrders prepTimeMinutes').lean(),
       Category.find().select('name slug').lean(),
+      DeliveryPartnerApplication.countDocuments({ applicationStatus: { $in: ['PENDING_REVIEW', 'DOCUMENT_VERIFICATION'] } }),
     ]);
 
     const validOrders = orders.filter((o) => o.status !== 'CANCELLED');
@@ -66,20 +96,35 @@ router.get(
     const netRevenuePaise = validOrders.reduce((s, o) => s + (o.pricing.commissionPaise || 0) + (o.pricing.platformFeePaise || 0), 0);
     const avgOrderValuePaise = validOrders.length ? Math.round(gmvPaise / validOrders.length) : 0;
 
+    const prevGmvPaise = prevOrders.reduce((s, o) => s + o.pricing.grandTotalPaise, 0);
+    const prevNetRevenuePaise = prevOrders.reduce((s, o) => s + (o.pricing.commissionPaise || 0) + (o.pricing.platformFeePaise || 0), 0);
+    const pctDelta = (cur: number, prev: number) => (prev > 0 ? Math.round(((cur - prev) / prev) * 100) : cur > 0 ? 100 : 0);
+
+    // Delayed active deliveries (> 45 mins old and still active)
+    const delayCutoff = now - 45 * 60_000;
+    const delayedDeliveries = orders.filter(
+      (o) => ['PAYMENT_CONFIRMED', 'ACCEPTED', 'PICKING', 'PACKED', 'ASSIGNED', 'PICKED_UP', 'OUT_FOR_DELIVERY'].includes(o.status) && new Date(o.createdAt).getTime() < delayCutoff
+    ).length;
+
     // Repeat purchase rate
     const customerCounts = new Map<string, number>();
+    const paymentMix = new Map<string, number>();
+    const statusMix = new Map<string, number>();
     for (const o of validOrders) {
       const id = String(o.customerId);
       customerCounts.set(id, (customerCounts.get(id) || 0) + 1);
+      paymentMix.set(o.paymentMethod || 'OTHER', (paymentMix.get(o.paymentMethod || 'OTHER') || 0) + 1);
+      statusMix.set(o.status, (statusMix.get(o.status) || 0) + 1);
     }
     const repeatCustomers = Array.from(customerCounts.values()).filter((c) => c > 1).length;
     const repeatRatePercent = customerCounts.size ? Math.round((repeatCustomers / customerCounts.size) * 100) : 0;
     const cancellationRatePercent = totalOrders ? Math.round((cancelledOrders / totalOrders) * 100) : 0;
 
-    // Daily GMV trend (14 days)
+    // Daily GMV trend matching selected period
+    const trendDays = Math.min(days, 30);
     const trendMap = new Map<string, { date: string; gmvPaise: number; revenuePaise: number; orders: number }>();
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400_000).toISOString().slice(0, 10);
+    for (let i = trendDays - 1; i >= 0; i--) {
+      const d = new Date(now - i * 86400_000).toISOString().slice(0, 10);
       trendMap.set(d, { date: d, gmvPaise: 0, revenuePaise: 0, orders: 0 });
     }
     const storePerfMap = new Map<string, { storeName: string; orders: number; gmvPaise: number }>();
@@ -101,7 +146,7 @@ router.get(
       }
     }
 
-    // Category performance from product count + category map
+    // Category performance from product count
     const catPerformance = await Product.aggregate([
       { $match: { isActive: true } },
       { $group: { _id: '$categoryId', productCount: { $sum: 1 } } },
@@ -110,7 +155,6 @@ router.get(
     ]);
     const catNameMap = new Map(categories.map((c) => [String(c._id), c.name]));
 
-    // Simple fraud monitoring flags (high value COD or rapid cancellations)
     const fraudFlags = orders
       .filter((o) => (o.paymentMethod === 'COD' && o.pricing.grandTotalPaise >= 250000) || o.status === 'PAYMENT_FAILED')
       .slice(0, 8)
@@ -125,27 +169,40 @@ router.get(
     res.json({
       success: true,
       data: {
+        rangeDays: days,
         kpis: {
           totalOrders,
           gmvPaise,
           netRevenuePaise,
           totalCustomers,
+          newCustomers,
+          activeCustomers: customerCounts.size,
           activeStores,
           activeRiders,
           pendingOrders,
+          delayedDeliveries,
           cancelledOrders,
           pendingRefunds,
           lowStockAlerts,
+          outOfStockSkus,
+          pendingApps,
           avgOrderValuePaise,
           repeatRatePercent,
           cancellationRatePercent,
+          gmvDeltaPct: pctDelta(gmvPaise, prevGmvPaise),
+          revenueDeltaPct: pctDelta(netRevenuePaise, prevNetRevenuePaise),
+          ordersDeltaPct: pctDelta(validOrders.length, prevOrders.length),
+          customersDeltaPct: pctDelta(newCustomers, prevNewCustomers),
         },
         revenueTrend: Array.from(trendMap.values()),
         storePerformance: Array.from(storePerfMap.values()),
+        paymentBreakdown: Array.from(paymentMix.entries()).map(([method, count]) => ({ method, count })),
+        orderStatusBreakdown: Array.from(statusMix.entries()).map(([status, count]) => ({ status, count })),
         categoryBreakdown: catPerformance.map((c) => ({
           name: catNameMap.get(String(c._id)) || 'Other',
           productCount: c.productCount,
         })),
+        stores: stores.map((s) => ({ _id: String(s._id), name: s.name, code: s.code })),
         fraudFlags,
       },
     });
@@ -618,7 +675,11 @@ router.delete(
 
 // Support Tickets
 router.get('/tickets', asyncHandler(async (_req, res) => {
-  const tickets = await SupportTicket.find().populate('userId', 'name email').sort({ createdAt: -1 }).lean();
+  const tickets = await SupportTicket.find()
+    .populate('userId', 'name email phone')
+    .populate('orderId', 'orderNumber status paymentMethod paymentStatus storeName pricing.grandTotalPaise items createdAt')
+    .sort({ createdAt: -1 })
+    .lean();
   res.json({ success: true, data: tickets });
 }));
 
@@ -627,11 +688,13 @@ router.post(
   asyncHandler(async (req, res) => {
     const ticket = await SupportTicket.findById(req.params.id);
     if (!ticket) throw new AppError('Ticket not found', 404);
+    const replyText = String(req.body.text || '').trim();
+    if (!replyText) throw new AppError('Reply message cannot be empty', 400);
     ticket.messages.push({
       senderId: req.user!.userId as any,
       senderRole: req.user!.role,
       senderName: req.user!.name,
-      text: String(req.body.text || ''),
+      text: replyText,
       createdAt: new Date(),
     });
     if (req.body.status) ticket.status = req.body.status;
@@ -639,11 +702,401 @@ router.post(
     await createNotification({
       userId: String(ticket.userId),
       title: `Reply on ticket ${ticket.ticketNumber}`,
-      message: String(req.body.text || '').slice(0, 120),
+      message: replyText.slice(0, 120),
       type: 'SYSTEM',
-      link: '/profile',
+      link: '/profile?tab=support',
     });
     res.json({ success: true, data: ticket });
+  })
+);
+
+// ==================== ENTERPRISE COMMAND CENTER APIs ====================
+
+// Live Operations Command Center (real MongoDB active orders, riders & store load)
+router.get(
+  '/live-ops',
+  asyncHandler(async (_req, res) => {
+    const activeStatuses = ['PAYMENT_CONFIRMED', 'ACCEPTED', 'PICKING', 'PACKED', 'ASSIGNED', 'PICKED_UP', 'OUT_FOR_DELIVERY'];
+    const [activeOrders, riders, stores] = await Promise.all([
+      Order.find({ status: { $in: activeStatuses } })
+        .populate('customerId', 'name phone')
+        .populate('storeId', 'name code prepTimeMinutes')
+        .populate('deliveryPartnerId', 'name phone')
+        .sort({ createdAt: 1 })
+        .limit(80)
+        .lean(),
+      User.find({ role: 'DELIVERY_PARTNER', isActive: true, deletedAt: null })
+        .select('name email phone riderProfile')
+        .lean(),
+      Store.find({ isActive: true })
+        .select('name code address currentActiveOrders prepTimeMinutes verificationStatus')
+        .lean(),
+    ]);
+
+    const busyRiderIds = new Set(
+      activeOrders
+        .filter((o) => o.deliveryPartnerId && ['ASSIGNED', 'PICKED_UP', 'OUT_FOR_DELIVERY'].includes(o.status))
+        .map((o) => String((o.deliveryPartnerId as any)._id))
+    );
+
+    const now = Date.now();
+    const enrichedOrders = activeOrders.map((o: any) => {
+      const waitMinutes = Math.max(0, Math.floor((now - new Date(o.createdAt).getTime()) / 60_000));
+      return {
+        ...o,
+        waitMinutes,
+        isDelayed: waitMinutes >= 45,
+      };
+    });
+
+    res.json({
+      success: true,
+      data: {
+        summary: {
+          activeOrders: enrichedOrders.length,
+          unassigned: enrichedOrders.filter((o) => !o.deliveryPartnerId && ['PAYMENT_CONFIRMED', 'ACCEPTED', 'PICKING', 'PACKED'].includes(o.status)).length,
+          outForDelivery: enrichedOrders.filter((o) => ['PICKED_UP', 'OUT_FOR_DELIVERY'].includes(o.status)).length,
+          delayed: enrichedOrders.filter((o) => o.isDelayed).length,
+          ridersOnline: riders.filter((r) => r.riderProfile?.isOnline).length,
+          ridersBusy: busyRiderIds.size,
+          ridersOffline: riders.filter((r) => !r.riderProfile?.isOnline).length,
+        },
+        orders: enrichedOrders,
+        riders: riders.map((r) => ({
+          _id: String(r._id),
+          name: r.name,
+          phone: r.phone,
+          isOnline: Boolean(r.riderProfile?.isOnline),
+          isBusy: busyRiderIds.has(String(r._id)),
+          vehicleType: r.riderProfile?.vehicleType || 'EV',
+          verificationStatus: r.riderProfile?.verificationStatus || 'PENDING',
+          currentLocation: r.riderProfile?.currentLocation || null,
+        })),
+        stores,
+      },
+    });
+  })
+);
+
+// Authorized Manual Rider Assignment / Reassignment
+router.post(
+  '/orders/:id/assign-rider',
+  authorize('SUPER_ADMIN', 'ADMIN'),
+  asyncHandler(async (req, res) => {
+    const riderId = String(req.body.riderId || '');
+    if (!riderId) throw new AppError('riderId is required', 400);
+    const [order, rider] = await Promise.all([
+      Order.findById(req.params.id),
+      User.findOne({ _id: riderId, role: 'DELIVERY_PARTNER', isActive: true }),
+    ]);
+    if (!order) throw new AppError('Order not found', 404);
+    if (!rider) throw new AppError('Active delivery partner not found', 404);
+
+    order.deliveryPartnerId = rider._id as any;
+    if (['PAYMENT_CONFIRMED', 'ACCEPTED', 'PICKING', 'PACKED'].includes(order.status)) {
+      order.status = 'ASSIGNED';
+      order.statusHistory.push({
+        status: 'ASSIGNED',
+        timestamp: new Date(),
+        note: `Manually assigned to ${rider.name} by ${req.user!.name}`,
+        actorId: req.user!.userId as any,
+        actorRole: req.user!.role,
+      });
+    }
+    await order.save();
+
+    await Delivery.findOneAndUpdate(
+      { orderId: order._id },
+      {
+        orderId: order._id,
+        storeId: order.storeId,
+        customerId: order.customerId,
+        deliveryPartnerId: rider._id,
+        status: 'ACCEPTED',
+        acceptedAt: new Date(),
+        payoutPaise: 3500,
+      },
+      { upsert: true, new: true }
+    );
+
+    await createNotification({
+      userId: String(rider._id),
+      title: `Order assigned: ${order.orderNumber}`,
+      message: `Operations assigned order ${order.orderNumber} to you.`,
+      type: 'DELIVERY',
+    });
+
+    await writeAuditLog({
+      actorId: req.user!.userId,
+      actorEmail: req.user!.email,
+      actorRole: req.user!.role,
+      action: 'ADMIN_ASSIGN_RIDER',
+      entity: 'Order',
+      entityId: String(order._id),
+      metadata: { orderNumber: order.orderNumber, riderId, riderName: rider.name },
+    });
+
+    res.json({ success: true, data: order });
+  })
+);
+
+// Data-Backed AI Business & Risk Insights (strictly real MongoDB evidence)
+router.get(
+  '/ai-insights',
+  asyncHandler(async (_req, res) => {
+    const [
+      lowStockCount,
+      outOfStockCount,
+      pendingRefunds,
+      pendingApps,
+      pendingEnquiries,
+      cancelledOrders,
+      failedPayments,
+      highCodOrders,
+      delayedOrders,
+    ] = await Promise.all([
+      Inventory.countDocuments({ $expr: { $lte: ['$availableQty', '$lowStockThreshold'] } }),
+      Inventory.countDocuments({ availableQty: { $lte: 0 } }),
+      Refund.countDocuments({ status: 'PENDING' }),
+      DeliveryPartnerApplication.countDocuments({ applicationStatus: { $in: ['PENDING_REVIEW', 'DOCUMENT_VERIFICATION'] } }),
+      StorePartnerEnquiry.countDocuments({ status: { $in: ['NEW', 'CONTACTED'] } }),
+      Order.countDocuments({ status: 'CANCELLED', createdAt: { $gte: new Date(Date.now() - 7 * 86400_000) } }),
+      Payment.countDocuments({ status: 'FAILED', createdAt: { $gte: new Date(Date.now() - 7 * 86400_000) } }),
+      Order.countDocuments({ paymentMethod: 'COD', 'pricing.grandTotalPaise': { $gte: 250000 } }),
+      Order.countDocuments({
+        status: { $in: ['PAYMENT_CONFIRMED', 'ACCEPTED', 'PICKING', 'PACKED', 'ASSIGNED', 'OUT_FOR_DELIVERY'] },
+        createdAt: { $lt: new Date(Date.now() - 45 * 60_000) },
+      }),
+    ]);
+
+    const insights: Array<{
+      id: string;
+      severity: 'HIGH' | 'MEDIUM' | 'LOW';
+      category: string;
+      title: string;
+      evidence: string;
+      impact: string;
+      recommendation: string;
+      targetTab: string;
+    }> = [];
+
+    if (outOfStockCount > 0 || lowStockCount > 0) {
+      insights.push({
+        id: 'inv-risk',
+        severity: outOfStockCount > 5 ? 'HIGH' : 'MEDIUM',
+        category: 'Inventory',
+        title: `${lowStockCount} SKU(s) at or below reorder threshold`,
+        evidence: `${outOfStockCount} completely out of stock across active stores.`,
+        impact: 'Risk of lost conversions and partial order cancellations.',
+        recommendation: 'Review Low-Stock Alerts and coordinate replenishment with store managers.',
+        targetTab: 'lowstock',
+      });
+    }
+    if (delayedOrders > 0) {
+      insights.push({
+        id: 'sla-delay',
+        severity: 'HIGH',
+        category: 'Operations',
+        title: `${delayedOrders} active order(s) exceeding 45-min SLA`,
+        evidence: 'Orders remain unfulfilled beyond standard store prep + travel threshold.',
+        impact: 'Elevated cancellation risk and customer support escalations.',
+        recommendation: 'Open Live Operations to inspect bottleneck stages and reassign riders if needed.',
+        targetTab: 'liveops',
+      });
+    }
+    if (pendingRefunds > 0) {
+      insights.push({
+        id: 'refund-queue',
+        severity: 'MEDIUM',
+        category: 'Finance',
+        title: `${pendingRefunds} pending customer refund request(s)`,
+        evidence: 'Refund ledger entries awaiting admin verification and wallet credit.',
+        impact: 'Delayed resolution lowers repeat purchase trust.',
+        recommendation: 'Inspect and process eligible refunds inside Payments & Payouts.',
+        targetTab: 'payments',
+      });
+    }
+    if (pendingApps > 0 || pendingEnquiries > 0) {
+      insights.push({
+        id: 'partner-queue',
+        severity: 'LOW',
+        category: 'Growth',
+        title: `${pendingApps} rider application(s) & ${pendingEnquiries} store enquiry(ies) awaiting review`,
+        evidence: 'Open recruitment submissions waiting for verification.',
+        impact: 'Onboarding approved partners expands delivery capacity and catalogue reach.',
+        recommendation: 'Review documents and provision approved partners in Partner Recruitment.',
+        targetTab: 'recruitment',
+      });
+    }
+    if (failedPayments > 0 || highCodOrders > 0) {
+      insights.push({
+        id: 'risk-payment',
+        severity: failedPayments >= 3 ? 'HIGH' : 'MEDIUM',
+        category: 'Risk',
+        title: `${failedPayments} failed payment(s) & ${highCodOrders} high-value COD order(s)`,
+        evidence: 'Recorded in the last 7 days / active orders ≥ ₹2,500 COD.',
+        impact: 'Potential payment friction or elevated COD rejection exposure.',
+        recommendation: 'Audit flagged orders before dispatch; do not auto-suspend without human review.',
+        targetTab: 'orders',
+      });
+    }
+    if (cancelledOrders > 0) {
+      insights.push({
+        id: 'cancel-trend',
+        severity: cancelledOrders >= 5 ? 'MEDIUM' : 'LOW',
+        category: 'Retention',
+        title: `${cancelledOrders} order cancellation(s) in the last 7 days`,
+        evidence: 'Tracked directly from MongoDB Order status records.',
+        impact: 'Signals stock gaps, SLA delays, or customer checkout errors.',
+        recommendation: 'Filter Orders by Cancelled and inspect audit history.',
+        targetTab: 'orders',
+      });
+    }
+
+    res.json({ success: true, data: { generatedAt: new Date(), insights } });
+  })
+);
+
+// Finance & Reconciliation Summary (integer paise)
+router.get(
+  '/finance/summary',
+  asyncHandler(async (_req, res) => {
+    const [orders, refunds, payouts, failedPaymentsCount] = await Promise.all([
+      Order.find({ status: { $nin: ['PAYMENT_FAILED', 'CANCELLED'] } })
+        .select('pricing paymentMethod paymentStatus')
+        .lean(),
+      Refund.find().select('amountPaise status').lean(),
+      RiderPayout.find().select('amountPaise status').lean(),
+      Payment.countDocuments({ status: 'FAILED' }),
+    ]);
+
+    const gmvPaise = orders.reduce((s, o) => s + o.pricing.grandTotalPaise, 0);
+    const commissionPaise = orders.reduce((s, o) => s + (o.pricing.commissionPaise || 0), 0);
+    const deliveryFeePaise = orders.reduce((s, o) => s + (o.pricing.deliveryFeePaise || 0), 0);
+    const platformFeePaise = orders.reduce((s, o) => s + (o.pricing.platformFeePaise || 0), 0);
+    const taxPaise = orders.reduce((s, o) => s + (o.pricing.taxPaise || 0), 0);
+    const netRevenuePaise = commissionPaise + platformFeePaise;
+    const processedRefundsPaise = refunds.filter((r) => r.status === 'PROCESSED').reduce((s, r) => s + r.amountPaise, 0);
+    const pendingRefundsPaise = refunds.filter((r) => r.status === 'PENDING').reduce((s, r) => s + r.amountPaise, 0);
+    const completedPayoutsPaise = payouts.filter((p) => p.status === 'COMPLETED').reduce((s, p) => s + p.amountPaise, 0);
+    const pendingPayoutsPaise = payouts.filter((p) => p.status !== 'COMPLETED').reduce((s, p) => s + p.amountPaise, 0);
+    const storePayablePaise = Math.max(0, gmvPaise - commissionPaise - deliveryFeePaise - platformFeePaise - processedRefundsPaise);
+
+    res.json({
+      success: true,
+      data: {
+        gmvPaise,
+        commissionPaise,
+        deliveryFeePaise,
+        platformFeePaise,
+        taxPaise,
+        netRevenuePaise,
+        storePayablePaise,
+        completedPayoutsPaise,
+        pendingPayoutsPaise,
+        processedRefundsPaise,
+        pendingRefundsPaise,
+        failedPaymentsCount,
+        totalValidOrders: orders.length,
+      },
+    });
+  })
+);
+
+// Inventory Intelligence Overview
+router.get(
+  '/inventory/overview',
+  asyncHandler(async (_req, res) => {
+    const soon = new Date(Date.now() + 14 * 86400_000);
+    const [totalSkus, lowStockSkus, outOfStockSkus, nearExpiryBatches, invAgg] = await Promise.all([
+      Inventory.countDocuments(),
+      Inventory.countDocuments({ $expr: { $lte: ['$availableQty', '$lowStockThreshold'] } }),
+      Inventory.countDocuments({ availableQty: { $lte: 0 } }),
+      InventoryBatch.countDocuments({ expiryDate: { $lte: soon }, quantity: { $gt: 0 } }),
+      Inventory.aggregate([
+        { $group: { _id: null, valuePaise: { $sum: { $multiply: ['$availableQty', '$sellingPricePaise'] } } } },
+      ]),
+    ]);
+    res.json({
+      success: true,
+      data: {
+        totalSkus,
+        lowStockSkus,
+        outOfStockSkus,
+        nearExpiryBatches,
+        inventoryValuePaise: invAgg[0]?.valuePaise || 0,
+      },
+    });
+  })
+);
+
+// Security Center Overview & Session Revocation
+router.get(
+  '/security/overview',
+  authorize('SUPER_ADMIN', 'ADMIN'),
+  asyncHandler(async (_req, res) => {
+    const [adminUsers, recentLogins, failedLogins, sensitiveActions] = await Promise.all([
+      User.find({ role: { $in: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT_AGENT'] }, deletedAt: null })
+        .select('name email role isActive updatedAt')
+        .lean(),
+      AuditLog.find({ action: 'AUTH_LOGIN' }).sort({ createdAt: -1 }).limit(20).lean(),
+      AuditLog.countDocuments({ action: { $regex: /FAIL/i } }),
+      AuditLog.find({ action: { $in: ['PLATFORM_CONFIG_UPDATE', 'USER_STATUS_UPDATE', 'STORE_UPDATE', 'ADMIN_ORDER_CANCELLED', 'ADMIN_ASSIGN_RIDER'] } })
+        .sort({ createdAt: -1 })
+        .limit(25)
+        .lean(),
+    ]);
+    res.json({ success: true, data: { adminUsers, recentLogins, failedLogins, sensitiveActions } });
+  })
+);
+
+router.post(
+  '/security/revoke-sessions/:userId',
+  authorize('SUPER_ADMIN'),
+  asyncHandler(async (req, res) => {
+    const target = await User.findByIdAndUpdate(req.params.userId, { refreshTokens: [] }, { new: true }).select('email name');
+    if (!target) throw new AppError('User not found', 404);
+    await writeAuditLog({
+      actorId: req.user!.userId,
+      actorEmail: req.user!.email,
+      actorRole: req.user!.role,
+      action: 'SESSION_REVOKED',
+      entity: 'User',
+      entityId: String(target._id),
+      metadata: { targetEmail: target.email },
+    });
+    res.json({ success: true, data: { revoked: true, email: target.email } });
+  })
+);
+
+// Admin Notifications Feed
+router.get(
+  '/notifications',
+  asyncHandler(async (req, res) => {
+    const list = await Notification.find({ userId: req.user!.userId }).sort({ createdAt: -1 }).limit(30).lean();
+    res.json({ success: true, data: { notifications: list, unreadCount: list.filter((n) => !n.isRead).length } });
+  })
+);
+
+router.patch(
+  '/notifications/read-all',
+  asyncHandler(async (req, res) => {
+    await Notification.updateMany({ userId: req.user!.userId, isRead: false }, { isRead: true });
+    res.json({ success: true, data: { updated: true, unreadCount: 0 } });
+  })
+);
+
+router.patch(
+  '/notifications/:id/read',
+  asyncHandler(async (req, res) => {
+    const updated = await Notification.findOneAndUpdate(
+      { _id: req.params.id, userId: req.user!.userId },
+      { $set: { isRead: true } },
+      { new: true }
+    );
+    if (!updated) throw new AppError('Notification not found', 404);
+    const unreadCount = await Notification.countDocuments({ userId: req.user!.userId, isRead: false });
+    res.json({ success: true, data: { _id: String(updated._id), isRead: true, unreadCount } });
   })
 );
 

@@ -74,7 +74,30 @@ export function OrdersAdminPanel({ onNotice }: { onNotice: (msg: string) => void
         </div>
       </div>
 
-      <Card className="p-5 overflow-x-auto">
+      {/* Mobile Card List */}
+      <div className="md:hidden space-y-2.5">
+        {filtered.map((o: any) => (
+          <Card key={o._id} className="p-4 text-xs space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="font-mono font-bold text-[#123C2A]">{o.orderNumber}</div>
+                <div className="text-[#778078]">{o.customerId?.name || '—'} • {o.storeId?.code || '—'}</div>
+              </div>
+              <OrderStatusBadge status={o.status} />
+            </div>
+            <div className="flex items-center justify-between pt-1 border-t border-[#123C2A]/8">
+              <div className="flex items-center gap-2">
+                <span className="font-extrabold text-[#123C2A]">{formatINR(o.pricing.grandTotalPaise)}</span>
+                <Badge tone="neutral">{o.paymentMethod}</Badge>
+              </div>
+              <Button size="xs" variant="outline" onClick={() => setSelected(o)}><Eye className="w-3.5 h-3.5" /> Inspect</Button>
+            </div>
+          </Card>
+        ))}
+      </div>
+
+      {/* Desktop Table */}
+      <Card className="hidden md:block p-5 overflow-x-auto">
         <table className="w-full min-w-[640px] text-xs text-left">
           <thead className="text-[#778078] border-b">
             <tr><th className="py-2 pr-3">Order</th><th>Customer</th><th>Store</th><th>Payment</th><th>Total</th><th>Status</th><th>Action</th></tr>
@@ -257,7 +280,64 @@ export function UsersAdminPanel({ onNotice }: { onNotice: (msg: string) => void 
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or email" className="h-9 px-3 rounded-xl border border-[#123C2A]/15 bg-white text-xs w-full md:w-56" />
       </div>
 
-      <Card className="p-5 overflow-x-auto">
+      {/* Mobile Card List */}
+      <div className="md:hidden space-y-2.5">
+        {filtered.map((u: any) => (
+          <Card key={u._id} className="p-4 text-xs space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold text-[#18251C] truncate">{u.name}</div>
+                <div className="text-[#778078] truncate">{u.email}</div>
+              </div>
+              <Badge tone={u.isActive ? 'green' : 'red'}>{u.isActive ? 'Active' : 'Disabled'}</Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge tone="neutral">{u.role}</Badge>
+              {u.role === 'DELIVERY_PARTNER' && (
+                <Badge tone={u.riderProfile?.verificationStatus === 'VERIFIED' ? 'lime' : 'amber'}>
+                  {u.riderProfile?.verificationStatus || 'PENDING'}
+                </Badge>
+              )}
+            </div>
+            <div className="flex gap-2 pt-1 border-t border-[#123C2A]/8">
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={async () => {
+                  try {
+                    await api.patch(`/admin/users/${u._id}/status`, { isActive: !u.isActive });
+                    qc.invalidateQueries({ queryKey: ['admin-users'] });
+                    onNotice(`Updated status for ${u.email}`);
+                  } catch (err) {
+                    onNotice(getErrorMessage(err, 'Could not update user status'));
+                  }
+                }}
+              >
+                {u.isActive ? 'Disable' : 'Enable'}
+              </Button>
+              {u.role === 'DELIVERY_PARTNER' && (
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={async () => {
+                    try {
+                      await api.patch(`/admin/users/${u._id}/status`, { riderVerificationStatus: 'VERIFIED' });
+                      qc.invalidateQueries({ queryKey: ['admin-users'] });
+                      onNotice(`Rider ${u.name} marked VERIFIED.`);
+                    } catch (err) {
+                      onNotice(getErrorMessage(err, 'Could not verify rider'));
+                    }
+                  }}
+                >
+                  <ShieldCheck className="w-3 h-3" /> Verify Rider
+                </Button>
+              )}
+            </div>
+          </Card>
+        ))}
+      </div>
+
+      <Card className="hidden md:block p-5 overflow-x-auto">
         <table className="w-full min-w-[680px] text-xs text-left">
           <thead className="text-[#778078] border-b">
             <tr><th className="py-2 pr-3">Name</th><th>Email</th><th>Role</th><th>Status</th><th>Rider Verification</th><th>Actions</th></tr>

@@ -152,11 +152,13 @@ export function NotificationCenter({
   notifications,
   onClose,
   onReadAll,
+  onReadOne,
 }: {
   open: boolean;
   notifications: any[];
   onClose: () => void;
   onReadAll: () => void;
+  onReadOne?: (n: any) => void;
 }) {
   if (!open) return null;
   return (
@@ -174,17 +176,24 @@ export function NotificationCenter({
             <p className="text-xs text-[#778078] text-center py-8">You're all caught up.</p>
           ) : (
             notifications.map((n) => (
-              <div
+              <button
                 key={n._id}
-                className={`p-3 rounded-xl border text-xs ${n.isRead ? 'bg-white border-[#123C2A]/8' : 'bg-[#A8E64C]/20 border-[#123C2A]/20'}`}
+                type="button"
+                onClick={() => onReadOne?.(n)}
+                className={`w-full text-left p-3 rounded-xl border text-xs transition-colors cursor-pointer ${
+                  n.isRead ? 'bg-white border-[#123C2A]/8' : 'bg-[#A8E64C]/20 border-[#123C2A]/20 hover:bg-[#A8E64C]/30'
+                }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-[#123C2A]">{n.title}</span>
+                  <span className="font-bold text-[#123C2A] flex items-center gap-1.5">
+                    {!n.isRead && <span className="h-2 w-2 rounded-full bg-[#399918] shrink-0" />}
+                    {n.title}
+                  </span>
                   <Badge tone="neutral">{n.type}</Badge>
                 </div>
                 <p className="text-[#556058] mt-1">{n.message}</p>
                 <div className="text-[10px] text-[#778078] mt-1">{new Date(n.createdAt).toLocaleString('en-IN')}</div>
-              </div>
+              </button>
             ))
           )}
         </div>
@@ -258,6 +267,140 @@ export function RiderEmptyState({ icon, title, subtitle }: { icon: React.ReactNo
 
 export function RiderSkeleton() {
   return <div className="h-24 rounded-2xl bg-[#123C2A]/8 animate-pulse" />;
+}
+
+/** Tactile drag-to-confirm pill that prevents accidental pocket taps while riding. */
+export function SlideToConfirm({
+  label,
+  tone = 'primary',
+  onConfirm,
+}: {
+  label: string;
+  tone?: 'primary' | 'secondary';
+  onConfirm: () => void | Promise<void>;
+}) {
+  const trackRef = React.useRef<HTMLDivElement>(null);
+  const draggingRef = React.useRef(false);
+  const startXRef = React.useRef(0);
+  const [offset, setOffset] = useState(0);
+  const [maxOffset, setMaxOffset] = useState(220);
+  const [busy, setBusy] = useState(false);
+
+  const THUMB = 44;
+
+  function beginDrag(clientX: number) {
+    if (busy) return;
+    const width = trackRef.current?.clientWidth || 260;
+    setMaxOffset(Math.max(80, width - THUMB - 8));
+    draggingRef.current = true;
+    startXRef.current = clientX - offset;
+  }
+
+  function moveDrag(clientX: number) {
+    if (!draggingRef.current || busy) return;
+    const next = Math.max(0, Math.min(maxOffset, clientX - startXRef.current));
+    setOffset(next);
+  }
+
+  async function endDrag() {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    if (offset >= maxOffset * 0.82) {
+      setOffset(maxOffset);
+      setBusy(true);
+      try {
+        await onConfirm();
+      } finally {
+        setBusy(false);
+        setOffset(0);
+      }
+    } else {
+      setOffset(0);
+    }
+  }
+
+  const pct = maxOffset ? Math.min(1, offset / maxOffset) : 0;
+  const trackCls = tone === 'secondary' ? 'bg-[#A8E64C]/30 border-[#123C2A]/20' : 'bg-[#123C2A] border-[#123C2A]';
+  const thumbCls = tone === 'secondary' ? 'bg-[#123C2A] text-[#A8E64C]' : 'bg-[#A8E64C] text-[#123C2A]';
+  const textCls = tone === 'secondary' ? 'text-[#123C2A]' : 'text-white/90';
+
+  return (
+    <div
+      ref={trackRef}
+      role="group"
+      aria-label={label}
+      onPointerMove={(e) => moveDrag(e.clientX)}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      className={`relative h-[52px] rounded-full border p-1 flex items-center select-none touch-none overflow-hidden ${trackCls}`}
+    >
+      <div
+        className={`absolute inset-0 flex items-center justify-center text-xs font-extrabold tracking-wide pointer-events-none transition-opacity ${textCls}`}
+        style={{ opacity: Math.max(0.15, 1 - pct * 1.1) }}
+      >
+        {busy ? 'Confirming...' : `${label} →`}
+      </div>
+      <button
+        type="button"
+        disabled={busy}
+        onPointerDown={(e) => {
+          (e.currentTarget as HTMLButtonElement).setPointerCapture(e.pointerId);
+          beginDrag(e.clientX);
+        }}
+        style={{ transform: `translateX(${offset}px)` }}
+        aria-label={`Slide to confirm: ${label}`}
+        className={`relative z-10 h-11 w-11 rounded-full shadow-md flex items-center justify-center font-extrabold text-lg cursor-grab active:cursor-grabbing ${thumbCls} ${
+          draggingRef.current ? '' : 'transition-transform duration-200'
+        }`}
+      >
+        {busy ? <span className="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin" /> : '»'}
+      </button>
+    </div>
+  );
+}
+
+/** Circular acceptance countdown ring for incoming delivery offers. */
+export function CountdownRing({ seconds = 45, createdAt }: { seconds?: number; createdAt?: string }) {
+  const [remaining, setRemaining] = useState(seconds);
+
+  React.useEffect(() => {
+    const startMs = createdAt ? new Date(createdAt).getTime() : Date.now();
+    const tick = () => {
+      const elapsed = Math.floor((Date.now() - startMs) / 1000);
+      const modElapsed = elapsed > seconds ? seconds : Math.max(0, elapsed);
+      setRemaining(Math.max(0, seconds - modElapsed));
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [seconds, createdAt]);
+
+  const r = 16;
+  const c = 2 * Math.PI * r;
+  const frac = remaining / seconds;
+  const strokeColor = remaining <= 10 ? '#ef4444' : remaining <= 20 ? '#FFB84D' : '#123C2A';
+
+  return (
+    <div className="relative h-10 w-10 shrink-0" title={`${remaining}s remaining`}>
+      <svg className="h-10 w-10 -rotate-90" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r={r} fill="none" stroke="rgba(18,60,42,0.12)" strokeWidth="3.5" />
+        <circle
+          cx="20"
+          cy="20"
+          r={r}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="3.5"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - frac)}
+          strokeLinecap="round"
+        />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-[10px] font-extrabold text-[#123C2A]">
+        {remaining}s
+      </span>
+    </div>
+  );
 }
 
 export { CheckCircle2 };

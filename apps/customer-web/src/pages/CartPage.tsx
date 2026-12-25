@@ -6,6 +6,7 @@ import { Minus, Plus, Trash2, Tag, ArrowRight, Bookmark, Clock, Sparkles } from 
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Skeleton } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
+import { clearGuestCart, setGuestItemQty, toCartSummaryDTO } from '../lib/guestCart';
 import { pushToast, setCart, type RootState } from '../store';
 
 const GrocDashMascot3D = React.lazy(() =>
@@ -28,6 +29,11 @@ export function CartPage() {
   });
 
   async function updateQty(productId: string, variantSku: string, quantity: number, savedForLater?: boolean) {
+    if (!user) {
+      const next = setGuestItemQty(productId, variantSku, quantity);
+      dispatch(setCart(toCartSummaryDTO(next)));
+      return;
+    }
     setBusy(true);
     try {
       const res = await api.patch<any>('/cart/items', { productId, variantSku, quantity, savedForLater });
@@ -58,13 +64,13 @@ export function CartPage() {
     dispatch(setCart(res.data));
   }
 
-  if (!user) {
+  if (!user && (!cart || cart.items.length === 0)) {
     return (
       <div className="max-w-xl mx-auto px-4 py-12">
         <EmptyState
-          title="Log in to view your basket"
-          description="Your cart syncs across devices and verifies live stock from your nearest GrocDash store."
-          action={<Link to="/auth"><Button size="lg">Log in / Sign up</Button></Link>}
+          title="Your basket is empty"
+          description="Add groceries as a guest or log in to sync your saved cart across devices."
+          action={<Link to="/catalog"><Button size="lg">Browse Groceries</Button></Link>}
         />
       </div>
     );
@@ -294,8 +300,8 @@ export function CartPage() {
             </div>
           )}
 
-          <Button size="lg" className="w-full" onClick={() => navigate('/checkout')}>
-            Proceed to Checkout <ArrowRight className="w-4 h-4" />
+          <Button size="lg" className="w-full" onClick={() => navigate(user ? '/checkout' : '/auth?next=/checkout')}>
+            {user ? 'Proceed to Checkout' : 'Log in to Checkout'} <ArrowRight className="w-4 h-4" />
           </Button>
         </Card>
       </div>
@@ -309,6 +315,12 @@ export function CartPage() {
         onConfirm={async () => {
           setBusy(true);
           try {
+            if (!user) {
+              clearGuestCart();
+              dispatch(setCart(null));
+              dispatch(pushToast({ message: 'Guest basket cleared', tone: 'info' }));
+              return;
+            }
             const res = await api.delete<any>('/cart/clear');
             dispatch(setCart(res.data));
             dispatch(pushToast({ message: 'Basket cleared', tone: 'info' }));

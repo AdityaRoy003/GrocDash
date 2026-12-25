@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CheckCircle2, Copy, ShieldCheck, Upload } from 'lucide-react';
-import { Badge, Button, Card, Input, StatusBanner } from '@grocdash/ui';
+import { Badge, Button, Card, Input, Select, StatusBanner } from '@grocdash/ui';
 import { api } from '../lib/api';
 import { PublicNav } from '../components/landing/PublicNav';
 
@@ -187,31 +187,27 @@ export function DeliveryPartnerApplyPage() {
             <div className="space-y-4">
               <h2 className="text-lg font-extrabold text-[#123C2A]">Step 2 — Vehicle & Licence Details</h2>
               <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#18251C] mb-1.5">Vehicle Type</label>
-                  <select
-                    value={form.vehicleType}
-                    onChange={(e) => setForm({ ...form, vehicleType: e.target.value })}
-                    className="w-full h-11 px-3 rounded-xl border border-[#123C2A]/15 text-sm bg-white"
-                  >
-                    <option value="EV">Electric Scooter / EV</option>
-                    <option value="SCOOTER">Petrol Scooter</option>
-                    <option value="BIKE">Motorcycle</option>
-                    <option value="CYCLE">Bicycle</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#18251C] mb-1.5">Ownership Type</label>
-                  <select
-                    value={form.ownershipType}
-                    onChange={(e) => setForm({ ...form, ownershipType: e.target.value })}
-                    className="w-full h-11 px-3 rounded-xl border border-[#123C2A]/15 text-sm bg-white"
-                  >
-                    <option value="OWNED">Owned</option>
-                    <option value="RENTED">Rented</option>
-                    <option value="LEASED">Leased</option>
-                  </select>
-                </div>
+                <Select
+                  label="Vehicle Type"
+                  value={form.vehicleType}
+                  onChange={(val) => setForm({ ...form, vehicleType: val })}
+                  options={[
+                    { value: 'EV', label: 'Electric Scooter / EV' },
+                    { value: 'SCOOTER', label: 'Petrol Scooter' },
+                    { value: 'BIKE', label: 'Motorcycle' },
+                    { value: 'CYCLE', label: 'Bicycle' },
+                  ]}
+                />
+                <Select
+                  label="Ownership Type"
+                  value={form.ownershipType}
+                  onChange={(val) => setForm({ ...form, ownershipType: val })}
+                  options={[
+                    { value: 'OWNED', label: 'Owned' },
+                    { value: 'RENTED', label: 'Rented' },
+                    { value: 'LEASED', label: 'Leased' },
+                  ]}
+                />
                 <Input label="Vehicle Registration Number" placeholder="KA-03-EV-1234" value={form.registrationNumber} onChange={(e) => setForm({ ...form, registrationNumber: e.target.value.toUpperCase() })} />
                 <Input label="Driving Licence Number (encrypted)" value={form.drivingLicenceNumber} onChange={(e) => setForm({ ...form, drivingLicenceNumber: e.target.value.toUpperCase() })} />
               </div>
@@ -223,18 +219,16 @@ export function DeliveryPartnerApplyPage() {
             <div className="space-y-4">
               <h2 className="text-lg font-extrabold text-[#123C2A]">Step 3 — Availability</h2>
               <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#18251C] mb-1.5">Preference</label>
-                  <select
-                    value={form.employmentType}
-                    onChange={(e) => setForm({ ...form, employmentType: e.target.value })}
-                    className="w-full h-11 px-3 rounded-xl border border-[#123C2A]/15 text-sm bg-white"
-                  >
-                    <option value="FLEXIBLE">Flexible</option>
-                    <option value="PART_TIME">Part-Time</option>
-                    <option value="FULL_TIME">Full-Time</option>
-                  </select>
-                </div>
+                <Select
+                  label="Preference"
+                  value={form.employmentType}
+                  onChange={(val) => setForm({ ...form, employmentType: val })}
+                  options={[
+                    { value: 'FLEXIBLE', label: 'Flexible' },
+                    { value: 'PART_TIME', label: 'Part-Time' },
+                    { value: 'FULL_TIME', label: 'Full-Time' },
+                  ]}
+                />
                 <Input label="Preferred Working Hours" value={form.preferredWorkingHours} onChange={(e) => setForm({ ...form, preferredWorkingHours: e.target.value })} />
               </div>
               <Input label="Preferred Service Zone" value={form.preferredServiceArea} onChange={(e) => setForm({ ...form, preferredServiceArea: e.target.value })} />

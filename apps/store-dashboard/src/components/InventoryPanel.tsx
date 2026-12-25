@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, AlertTriangle } from 'lucide-react';
+import { Plus, Search, AlertTriangle, Download } from 'lucide-react';
+import { getErrorMessage } from '@grocdash/api-client';
 import { Badge, Button, Card, Input, Modal } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
@@ -36,41 +37,77 @@ export function InventoryPanel({ onNotice }: { onNotice: (msg: string) => void }
   async function submitAdjustment(e: React.FormEvent) {
     e.preventDefault();
     if (!adjustItem) return;
-    await api.post('/store/inventory/adjust', {
-      productId: adjustItem.productId._id,
-      variantSku: adjustItem.variantSku,
-      delta: Number(adjustForm.delta) || 0,
-      sellingPricePaise: adjustForm.sellingPriceRs ? Math.round(Number(adjustForm.sellingPriceRs) * 100) : undefined,
-      mrpPaise: adjustForm.mrpRs ? Math.round(Number(adjustForm.mrpRs) * 100) : undefined,
-      lowStockThreshold: Number(adjustForm.lowStockThreshold) || 8,
-      batchNumber: adjustForm.batchNumber || undefined,
-      expiryDate: adjustForm.expiryDate || undefined,
-      reason: 'Manual store adjustment',
-    });
-    setAdjustItem(null);
-    qc.invalidateQueries({ queryKey: ['store-inventory'] });
-    qc.invalidateQueries({ queryKey: ['store-batches'] });
-    qc.invalidateQueries({ queryKey: ['store-analytics'] });
-    onNotice('Inventory updated & price-drop alerts checked.');
+    try {
+      await api.post('/store/inventory/adjust', {
+        productId: adjustItem.productId._id,
+        variantSku: adjustItem.variantSku,
+        delta: Number(adjustForm.delta) || 0,
+        sellingPricePaise: adjustForm.sellingPriceRs ? Math.round(Number(adjustForm.sellingPriceRs) * 100) : undefined,
+        mrpPaise: adjustForm.mrpRs ? Math.round(Number(adjustForm.mrpRs) * 100) : undefined,
+        lowStockThreshold: Number(adjustForm.lowStockThreshold) || 8,
+        batchNumber: adjustForm.batchNumber || undefined,
+        expiryDate: adjustForm.expiryDate || undefined,
+        reason: 'Manual store adjustment',
+      });
+      setAdjustItem(null);
+      qc.invalidateQueries({ queryKey: ['store-inventory'] });
+      qc.invalidateQueries({ queryKey: ['store-batches'] });
+      qc.invalidateQueries({ queryKey: ['store-movements'] });
+      qc.invalidateQueries({ queryKey: ['store-analytics'] });
+      onNotice('Inventory updated & price-drop alerts checked.');
+    } catch (err) {
+      onNotice(getErrorMessage(err, 'Could not adjust inventory'));
+    }
   }
 
   async function addFromCatalog(product: any, variant: any) {
-    await api.post('/store/inventory/add-product', {
-      productId: product._id,
-      variantSku: variant.sku,
-      availableQty: 25,
-      sellingPricePaise: variant.sellingPricePaise,
-      mrpPaise: variant.mrpPaise,
-      aisle: 'A1',
-    });
-    qc.invalidateQueries({ queryKey: ['store-inventory'] });
-    qc.invalidateQueries({ queryKey: ['store-catalog-avail'] });
-    onNotice(`Added ${product.name} (${variant.label}) to your store!`);
+    try {
+      await api.post('/store/inventory/add-product', {
+        productId: product._id,
+        variantSku: variant.sku,
+        availableQty: 25,
+        sellingPricePaise: variant.sellingPricePaise,
+        mrpPaise: variant.mrpPaise,
+        aisle: 'A1',
+      });
+      qc.invalidateQueries({ queryKey: ['store-inventory'] });
+      qc.invalidateQueries({ queryKey: ['store-catalog-avail'] });
+      onNotice(`Added ${product.name} (${variant.label}) to your store!`);
+    } catch (err) {
+      onNotice(getErrorMessage(err, 'Could not add product'));
+    }
   }
 
   async function toggleAvailable(row: any) {
-    await api.patch(`/store/inventory/${row._id}/toggle`, { isAvailable: !row.isAvailable });
-    qc.invalidateQueries({ queryKey: ['store-inventory'] });
+    try {
+      await api.patch(`/store/inventory/${row._id}/toggle`, { isAvailable: !row.isAvailable });
+      qc.invalidateQueries({ queryKey: ['store-inventory'] });
+    } catch (err) {
+      onNotice(getErrorMessage(err, 'Could not toggle visibility'));
+    }
+  }
+
+  function exportCsv() {
+    const csvRows = [
+      ['Product', 'SKU', 'Aisle', 'Available', 'Reserved', 'MRP (INR)', 'Selling Price (INR)', 'Visible'],
+      ...rows.map((r: any) => [
+        `"${(r.productId?.name || '').replace(/"/g, '""')}"`,
+        r.variantSku,
+        r.aisle || 'A1',
+        r.availableQty,
+        r.reservedQty,
+        (r.mrpPaise / 100).toFixed(2),
+        (r.sellingPricePaise / 100).toFixed(2),
+        r.isAvailable ? 'LIVE' : 'HIDDEN',
+      ]),
+    ];
+    const blob = new Blob([csvRows.map((x) => x.join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'grocdash-store-inventory.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   return (
@@ -92,6 +129,9 @@ export function InventoryPanel({ onNotice }: { onNotice: (msg: string) => void }
           </div>
           <Button size="xs" variant={onlyLow ? 'accent' : 'outline'} onClick={() => setOnlyLow((v) => !v)}>
             <AlertTriangle className="w-3.5 h-3.5" /> Low Stock
+          </Button>
+          <Button size="xs" variant="outline" onClick={exportCsv}>
+            <Download className="w-3.5 h-3.5" /> CSV
           </Button>
           <Button size="xs" onClick={() => setCatalogOpen(true)}>
             <Plus className="w-3.5 h-3.5" /> Add Product

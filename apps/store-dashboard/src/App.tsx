@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   LayoutDashboard,
@@ -20,15 +20,24 @@ import {
   VolumeX,
   Menu,
   X,
+  Truck,
+  Sparkles,
+  History,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, AreaChart, Area, XAxis, YAxis, Tooltip } from 'recharts';
-import { GrocDashLogo, Badge, Button, Card, ErrorBoundary, Input, SplashLoader, StatCard, StatusBanner } from '@grocdash/ui';
+import { GrocDashLogo, Badge, Button, Card, ConfirmDialog, ErrorBoundary, FloatingToast, Input, Skeleton, SplashLoader, StatCard, StatusBanner } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api, CUSTOMER_WEB_URL, disconnectSocket, getSocket, setUnauthorizedHandler } from './lib/api';
 import { OrdersPanel } from './components/OrdersPanel';
 import { InventoryPanel } from './components/InventoryPanel';
 import { BatchesPanel } from './components/BatchesPanel';
 import { StaffPanel, NotificationsPanel, SettingsPanel } from './components/StaffSettingsPanels';
+
+const SuppliersPOPanel = React.lazy(() => import('./components/StoreOpsPanels').then((m) => ({ default: m.SuppliersPOPanel })));
+const AIInventoryPanel = React.lazy(() => import('./components/StoreOpsPanels').then((m) => ({ default: m.AIInventoryPanel })));
+const AuditMovementsPanel = React.lazy(() => import('./components/StoreOpsPanels').then((m) => ({ default: m.AuditMovementsPanel })));
 
 const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, retry: 1 } } });
 
@@ -97,7 +106,7 @@ function StoreLogin({ onLogin }: { onLogin: (user: any) => void }) {
   );
 }
 
-const VALID_STORE_TABS = ['overview', 'orders', 'inventory', 'batches', 'analytics', 'employees', 'notifications', 'settings'] as const;
+const VALID_STORE_TABS = ['overview', 'orders', 'inventory', 'batches', 'suppliers', 'ai', 'analytics', 'employees', 'notifications', 'audit', 'settings'] as const;
 type StoreTab = (typeof VALID_STORE_TABS)[number];
 
 function getInitialStoreTab(): StoreTab {
@@ -110,7 +119,16 @@ function DashboardShell({ user, onLogout }: { user: any; onLogout: () => void })
   const [tab, setTabState] = useState<StoreTab>(getInitialStoreTab);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [kioskMode, setKioskMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(() => {
+    try { return localStorage.getItem('grocdash_store_dark') === 'true'; } catch { return false; }
+  });
+  const [storeToggleOpen, setStoreToggleOpen] = useState(false);
   const [liveAlert, setLiveAlert] = useState('');
+
+  useEffect(() => {
+    try { localStorage.setItem('grocdash_store_dark', String(darkMode)); } catch { /* ignore */ }
+  }, [darkMode]);
 
   function setTab(next: StoreTab) {
     setTabState(next);
@@ -120,7 +138,7 @@ function DashboardShell({ user, onLogout }: { user: any; onLogout: () => void })
   }
 
   const { data: profile } = useQuery({ queryKey: ['store-profile'], queryFn: async () => (await api.get<any>('/store/profile')).data });
-  const { data: analytics } = useQuery({ queryKey: ['store-analytics'], queryFn: async () => (await api.get<any>('/store/analytics')).data });
+  const { data: analytics, isLoading: analyticsLoading } = useQuery({ queryKey: ['store-analytics'], queryFn: async () => (await api.get<any>('/store/analytics')).data });
   const { data: notifData } = useQuery({ queryKey: ['store-notifications'], queryFn: async () => (await api.get<any>('/store/notifications')).data });
 
   useEffect(() => {
@@ -159,10 +177,11 @@ function DashboardShell({ user, onLogout }: { user: any; onLogout: () => void })
     URL.revokeObjectURL(url);
   }
 
-  async function toggleStoreOpen() {
+  async function toggleStoreOpen(reason?: string) {
     if (!profile) return;
-    await api.patch('/store/status', { isActive: !profile.isActive });
+    await api.patch('/store/status', { isActive: !profile.isActive, ...(reason ? { reason } : {}) });
     queryClient.invalidateQueries({ queryKey: ['store-profile'] });
+    setStoreToggleOpen(false);
     setLiveAlert(profile.isActive ? 'Store paused — customers will not place new orders.' : 'Store is now LIVE and accepting orders!');
   }
 
@@ -171,17 +190,21 @@ function DashboardShell({ user, onLogout }: { user: any; onLogout: () => void })
     { id: 'orders', label: 'Orders & Packing', icon: ClipboardList },
     { id: 'inventory', label: 'Inventory & Pricing', icon: Boxes },
     { id: 'batches', label: 'Batches & Expiry', icon: CalendarClock },
+    { id: 'suppliers', label: 'Suppliers & POs', icon: Truck },
+    { id: 'ai', label: 'AI Inventory', icon: Sparkles },
     { id: 'analytics', label: 'Sales Analytics', icon: BarChart3 },
     { id: 'employees', label: 'Staff & Shifts', icon: Users },
-    { id: 'notifications', label: 'Alerts & Logs', icon: Bell },
+    { id: 'notifications', label: 'Alerts', icon: Bell },
+    { id: 'audit', label: 'Stock & Audit', icon: History },
     { id: 'settings', label: 'Store Profile', icon: Settings },
   ];
 
   const unread = notifData?.unreadCount ?? 0;
 
   return (
-    <div className="min-h-screen flex bg-[#F4F6F1]">
+    <div className={`min-h-screen flex transition-colors ${darkMode ? 'store-dark bg-[#0b1912]' : 'bg-[#F4F6F1]'}`}>
       {/* Desktop Sidebar */}
+      {!kioskMode && (
       <aside className="w-64 bg-[#123C2A] text-white hidden md:flex flex-col p-5 shrink-0">
         <GrocDashLogo variant="dark" subtitle="Store Console" />
         <div className="mt-6 space-y-1 flex-1 overflow-y-auto">
@@ -209,6 +232,7 @@ function DashboardShell({ user, onLogout }: { user: any; onLogout: () => void })
           </button>
         </div>
       </aside>
+      )}
 
       {/* Mobile Drawer */}
       {mobileMenu && (
@@ -245,6 +269,7 @@ function DashboardShell({ user, onLogout }: { user: any; onLogout: () => void })
       )}
 
       {/* Main Content */}
+      <FloatingToast message={liveAlert} onClose={() => setLiveAlert('')} />
       <main className="flex-1 p-4 md:p-8 space-y-6 overflow-x-hidden">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -262,6 +287,16 @@ function DashboardShell({ user, onLogout }: { user: any; onLogout: () => void })
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
+              onClick={() => { setKioskMode((v) => !v); if (!kioskMode) setTab('orders'); }}
+              title="Toggle High-Contrast Packing Kiosk Mode"
+              className={`h-9 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                kioskMode ? 'bg-[#123C2A] text-[#A8E64C] border-[#123C2A]' : 'bg-white text-[#123C2A] border-[#123C2A]/12'
+              }`}
+            >
+              <span>{kioskMode ? 'Exit Kiosk' : 'Kiosk Mode'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setSoundEnabled((v) => !v)}
               title="Toggle new-order chime"
               className="h-9 px-3 rounded-xl bg-white border border-[#123C2A]/12 text-xs font-bold text-[#123C2A] inline-flex items-center gap-1.5 cursor-pointer"
@@ -269,26 +304,35 @@ function DashboardShell({ user, onLogout }: { user: any; onLogout: () => void })
               {soundEnabled ? <Volume2 className="w-4 h-4 text-[#399918]" /> : <VolumeX className="w-4 h-4 text-[#778078]" />}
               <span className="hidden sm:inline">{soundEnabled ? 'Chime ON' : 'Muted'}</span>
             </button>
-            <Button size="xs" variant={profile?.isActive ? 'secondary' : 'danger'} onClick={toggleStoreOpen}>
+            <button
+              type="button"
+              onClick={() => setDarkMode((v) => !v)}
+              aria-label="Toggle dark mode"
+              className="h-9 w-9 rounded-xl bg-white border border-[#123C2A]/12 flex items-center justify-center text-[#123C2A] cursor-pointer"
+            >
+              {darkMode ? <Sun className="w-4 h-4 text-[#FFB84D]" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <Button size="xs" variant={profile?.isActive ? 'secondary' : 'danger'} onClick={() => setStoreToggleOpen(true)}>
               <Power className="w-3.5 h-3.5" /> {profile?.isActive ? 'STORE OPEN' : 'STORE PAUSED'}
             </Button>
           </div>
         </header>
 
-        {liveAlert && (
-          <StatusBanner tone="green">
-            {liveAlert}
-            <button onClick={() => setLiveAlert('')} className="ml-auto font-bold underline cursor-pointer">Dismiss</button>
-          </StatusBanner>
-        )}
+        {/* Alerts now surface globally via FloatingToast so they are never missed when scrolled */}
 
         {/* KPI Row */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard label="Pending Orders" value={analytics?.summary?.pendingOrders ?? 0} icon={<ClipboardList className="w-5 h-5" />} accent="amber" />
-          <StatCard label="Delivered Orders" value={analytics?.summary?.deliveredOrders ?? 0} icon={<CheckCircle2 className="w-5 h-5" />} accent="green" />
-          <StatCard label="Store Revenue" value={formatINR(analytics?.summary?.totalRevenuePaise ?? 0)} sublabel={`AOV: ${formatINR(analytics?.summary?.averageOrderValuePaise ?? 0)}`} icon={<TrendingUp className="w-5 h-5" />} accent="lime" />
-          <StatCard label="Low-Stock Alerts" value={analytics?.summary?.lowStockCount ?? 0} icon={<AlertTriangle className="w-5 h-5" />} accent="red" />
-        </div>
+        {analyticsLoading ? (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <Skeleton className="h-24" /><Skeleton className="h-24" /><Skeleton className="h-24" /><Skeleton className="h-24" />
+          </div>
+        ) : !kioskMode && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard label="Pending Orders" value={analytics?.summary?.pendingOrders ?? 0} icon={<ClipboardList className="w-5 h-5" />} accent="amber" />
+            <StatCard label="Delivered Orders" value={analytics?.summary?.deliveredOrders ?? 0} icon={<CheckCircle2 className="w-5 h-5" />} accent="green" />
+            <StatCard label="Store Revenue" value={formatINR(analytics?.summary?.totalRevenuePaise ?? 0)} sublabel={`AOV: ${formatINR(analytics?.summary?.averageOrderValuePaise ?? 0)}`} icon={<TrendingUp className="w-5 h-5" />} accent="lime" />
+            <StatCard label="Low-Stock Alerts" value={analytics?.summary?.lowStockCount ?? 0} icon={<AlertTriangle className="w-5 h-5" />} accent="red" />
+          </div>
+        )}
 
         {/* OVERVIEW */}
         {tab === 'overview' && (
@@ -387,10 +431,32 @@ function DashboardShell({ user, onLogout }: { user: any; onLogout: () => void })
           </div>
         )}
 
+        <Suspense fallback={<div className="space-y-4"><Skeleton className="h-24" /><Skeleton className="h-64" /></div>}>
+          {tab === 'suppliers' && <SuppliersPOPanel onNotice={setLiveAlert} />}
+          {tab === 'ai' && <AIInventoryPanel onJump={(next) => setTab(next as StoreTab)} />}
+          {tab === 'audit' && <AuditMovementsPanel />}
+        </Suspense>
+
         {tab === 'employees' && <StaffPanel onNotice={setLiveAlert} />}
         {tab === 'notifications' && <NotificationsPanel />}
         {tab === 'settings' && profile && <SettingsPanel profile={profile} onNotice={setLiveAlert} />}
       </main>
+
+      <ConfirmDialog
+        open={storeToggleOpen}
+        onClose={() => setStoreToggleOpen(false)}
+        title={profile?.isActive ? 'Pause store order acceptance?' : 'Re-open store for customer orders?'}
+        description={
+          profile?.isActive
+            ? 'Customers will temporarily be unable to place new orders at this store until you re-open.'
+            : 'This store will immediately appear LIVE to customers in your serviceable area.'
+        }
+        confirmLabel={profile?.isActive ? 'Pause Store' : 'Open Store'}
+        tone={profile?.isActive ? 'danger' : 'primary'}
+        reasonLabel={profile?.isActive ? 'Closure reason (optional)' : undefined}
+        reasonPlaceholder="e.g. Restocking / peak rush / maintenance"
+        onConfirm={toggleStoreOpen}
+      />
     </div>
   );
 }

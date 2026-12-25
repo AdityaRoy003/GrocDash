@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Home, Package, Wallet, Activity, User, WifiOff, Flame, Clock, Star, TrendingUp, CheckCircle2 } from 'lucide-react';
-import { GrocDashLogo, Badge, Button, Card, ErrorBoundary, Input, SplashLoader, StatusBanner } from '@grocdash/ui';
+import { GrocDashLogo, Badge, Button, Card, ErrorBoundary, FloatingToast, Input, SplashLoader, StatusBanner } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api, disconnectSocket, getSocket, setUnauthorizedHandler } from './lib/api';
 import { COPY, type RiderLang } from './components/i18n';
-import { RiderHeader, OnlineStatusToggle, PerformanceCard, NotificationCenter } from './components/RiderPrimitives';
+import { RiderHeader, OnlineStatusToggle, PerformanceCard, NotificationCenter, RiderSkeleton } from './components/RiderPrimitives';
 import { DeliveryMap } from './components/DeliveryMap';
 import { OrdersTab } from './components/OrdersTab';
 import { EarningsTab } from './components/EarningsTab';
@@ -179,8 +179,8 @@ function RiderShell({ onLogout }: { onLogout: () => void }) {
 
   const t = COPY[lang];
 
-  const { data: dash } = useQuery({ queryKey: ['rider-dash'], queryFn: async () => (await api.get<any>('/delivery/dashboard')).data });
-  const { data: assignments } = useQuery({ queryKey: ['rider-assignments'], queryFn: async () => (await api.get<any>('/delivery/assignments')).data });
+  const { data: dash, isLoading: dashLoading } = useQuery({ queryKey: ['rider-dash'], queryFn: async () => (await api.get<any>('/delivery/dashboard')).data });
+  const { data: assignments, isLoading: assignLoading } = useQuery({ queryKey: ['rider-assignments'], queryFn: async () => (await api.get<any>('/delivery/assignments')).data });
   const { data: earnings } = useQuery({ queryKey: ['rider-earnings', earnRange], enabled: tab === 'earnings' || tab === 'home', queryFn: async () => (await api.get<any>(`/delivery/earnings?range=${earnRange}`)).data });
   const { data: incentives } = useQuery({ queryKey: ['rider-incentives'], enabled: tab === 'earnings' || tab === 'home', queryFn: async () => (await api.get<any[]>('/delivery/incentives')).data });
   const { data: activity } = useQuery({ queryKey: ['rider-activity'], enabled: tab === 'activity', queryFn: async () => (await api.get<any>('/delivery/activity')).data });
@@ -269,7 +269,7 @@ function RiderShell({ onLogout }: { onLogout: () => void }) {
   const target = dash?.dailyTarget;
 
   return (
-    <div className={`min-h-screen flex flex-col max-w-md mx-auto shadow-2xl transition-colors ${darkMode ? 'bg-[#0b1f16]' : 'bg-[#F4F6F1]'}`}>
+    <div className={`min-h-screen flex flex-col max-w-md mx-auto shadow-2xl transition-colors ${darkMode ? 'rider-dark bg-[#091d14]' : 'bg-[#F4F6F1]'}`}>
       <RiderHeader
         name={profile?.name || 'Rider'}
         verificationStatus={profile?.riderProfile?.verificationStatus}
@@ -286,16 +286,21 @@ function RiderShell({ onLogout }: { onLogout: () => void }) {
         </div>
       )}
 
+      <FloatingToast
+        message={toast?.text || ''}
+        tone={toast?.tone}
+        onClose={() => setToast(null)}
+      />
       <main className="flex-1 p-4 space-y-4 overflow-y-auto pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
-        {toast && (
-          <StatusBanner tone={toast.tone}>
-            <span>{toast.text}</span>
-            <button onClick={() => setToast(null)} className="ml-auto font-bold underline cursor-pointer">OK</button>
-          </StatusBanner>
-        )}
 
         {/* HOME DASHBOARD */}
-        {tab === 'home' && (
+        {tab === 'home' && dashLoading && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3"><RiderSkeleton /><RiderSkeleton /><RiderSkeleton /><RiderSkeleton /></div>
+            <RiderSkeleton />
+          </div>
+        )}
+        {tab === 'home' && !dashLoading && (
           <div className="space-y-4">
             {availability === 'OFFLINE' && (
               <Card className="p-4 bg-white border-2 border-dashed border-[#123C2A]/25 space-y-3 text-center">
@@ -373,7 +378,10 @@ function RiderShell({ onLogout }: { onLogout: () => void }) {
           </div>
         )}
 
-        {tab === 'orders' && (
+        {tab === 'orders' && assignLoading && (
+          <div className="space-y-3"><RiderSkeleton /><RiderSkeleton /></div>
+        )}
+        {tab === 'orders' && !assignLoading && (
           <OrdersTab
             offered={assignments?.offered || []}
             active={assignments?.active || []}
@@ -508,9 +516,28 @@ function RiderShell({ onLogout }: { onLogout: () => void }) {
         notifications={notifData?.notifications || []}
         onClose={() => setNotifOpen(false)}
         onReadAll={async () => {
+          queryClient.setQueryData(['rider-notifications'], (prev: any) =>
+            prev ? { ...prev, unreadCount: 0, notifications: (prev.notifications || []).map((n: any) => ({ ...n, isRead: true })) } : prev
+          );
           await api.patch('/delivery/notifications/read-all');
           queryClient.invalidateQueries({ queryKey: ['rider-notifications'] });
           queryClient.invalidateQueries({ queryKey: ['rider-dash'] });
+        }}
+        onReadOne={async (n: any) => {
+          if (!n || n.isRead) return;
+          queryClient.setQueryData(['rider-notifications'], (prev: any) => {
+            if (!prev) return prev;
+            const list = (prev.notifications || []).map((item: any) =>
+              item._id === n._id ? { ...item, isRead: true } : item
+            );
+            return { ...prev, notifications: list, unreadCount: list.filter((item: any) => !item.isRead).length };
+          });
+          try {
+            await api.patch(`/delivery/notifications/${n._id}/read`);
+          } finally {
+            queryClient.invalidateQueries({ queryKey: ['rider-notifications'] });
+            queryClient.invalidateQueries({ queryKey: ['rider-dash'] });
+          }
         }}
       />
     </div>

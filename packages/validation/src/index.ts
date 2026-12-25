@@ -143,6 +143,16 @@ export const supportTicketSchema = z.object({
   subject: z.string().trim().min(3).max(140),
   category: z.enum(['ORDER', 'PAYMENT', 'DELIVERY', 'REFUND', 'PRODUCT', 'ACCOUNT', 'OTHER']).default('OTHER'),
   orderId: z.string().optional(),
+  itemContext: z
+    .object({
+      productId: z.string().optional(),
+      variantSku: z.string().max(80).optional(),
+      name: z.string().trim().min(1).max(160),
+      unitLabel: z.string().max(60).optional(),
+      quantity: z.number().int().positive().max(1000).optional(),
+      lineTotalPaise: z.number().int().min(0).optional(),
+    })
+    .optional(),
   message: z.string().trim().min(5).max(2000),
 });
 

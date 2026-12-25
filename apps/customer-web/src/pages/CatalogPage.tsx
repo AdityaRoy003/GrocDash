@@ -1,12 +1,100 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useSelector } from 'react-redux';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Button, EmptyState, Skeleton } from '@grocdash/ui';
 import { api } from '../lib/api';
 import type { RootState } from '../store';
 import { ProductCard } from '../components/ProductCard';
+
+function FilterSelect({
+  value,
+  options,
+  placeholder,
+  onChange,
+  fullWidth = false,
+  align = 'left',
+}: {
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  placeholder: string;
+  onChange: (val: string) => void;
+  fullWidth?: boolean;
+  align?: 'left' | 'right';
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const activeLabel = options.find((o) => o.value === value)?.label || placeholder;
+
+  return (
+    <div ref={ref} className={`relative ${fullWidth ? 'w-full' : 'shrink-0'}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={`h-9 px-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+          fullWidth
+            ? 'w-full bg-white border-[#123C2A]/15 text-[#18251C]'
+            : 'bg-[#F4F6F1] border-[#123C2A]/15 text-[#18251C] hover:border-[#123C2A]/35 min-w-[148px]'
+        } ${open ? 'ring-2 ring-[#A8E64C] border-[#123C2A]' : ''}`}
+      >
+        <span className="truncate">{activeLabel}</span>
+        <ChevronDown className={`w-3.5 h-3.5 text-[#556058] shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      {open && (
+        <ul
+          role="listbox"
+          className={`absolute top-10 z-30 bg-white rounded-2xl border border-[#123C2A]/12 shadow-xl py-1.5 max-h-60 overflow-y-auto ${
+            fullWidth ? 'left-0 right-0' : align === 'right' ? 'right-0 min-w-[190px]' : 'left-0 min-w-[190px]'
+          }`}
+        >
+          {options.map((opt) => {
+            const active = opt.value === value;
+            return (
+              <li key={opt.value}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                  className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                    active ? 'bg-[#123C2A] text-[#A8E64C] font-bold' : 'text-[#18251C] hover:bg-[#F4F6F1] font-medium'
+                  }`}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export function CatalogPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -20,10 +108,32 @@ export function CatalogPage() {
   const page = Number(searchParams.get('page') || 1);
   const [maxPrice, setMaxPrice] = useState(searchParams.get('maxPrice') || '');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [catSearchOpen, setCatSearchOpen] = useState(Boolean(q));
+  const [catQuery, setCatQuery] = useState(q);
 
   useEffect(() => {
     setMaxPrice(searchParams.get('maxPrice') || '');
   }, [searchParams]);
+
+  useEffect(() => {
+    setCatQuery(q);
+    if (q) setCatSearchOpen(true);
+  }, [q]);
+
+  // Debounce in-category search so typing filters live without leaving the category
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const trimmed = catQuery.trim();
+      if (trimmed !== q) {
+        const next = new URLSearchParams(searchParams);
+        if (trimmed) next.set('q', trimmed);
+        else next.delete('q');
+        next.delete('page');
+        setSearchParams(next, { replace: true });
+      }
+    }, 280);
+    return () => clearTimeout(t);
+  }, [catQuery, q, searchParams, setSearchParams]);
 
   const { data: categories } = useQuery({
     queryKey: ['categories'],
@@ -63,23 +173,52 @@ export function CatalogPage() {
   }
 
   const activeFilterCount = [category, brand, dietary, searchParams.get('maxPrice')].filter(Boolean).length;
+  const activeCategoryObj = categories?.find((c: any) => c.slug === category);
+  const activeTitle = activeCategoryObj?.name || (category ? category.replace(/-/g, ' ') : 'All Groceries & Essentials');
 
   return (
-    <div className="max-w-7xl mx-auto px-4 pt-5 lg:pt-6 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
-      {/* Mobile Filter Toggle Button */}
-      <div className="lg:hidden flex items-center justify-between gap-2">
-        <Button size="sm" variant="outline" onClick={() => setFiltersOpen((v) => !v)}>
-          <SlidersHorizontal className="w-4 h-4" /> Filters {activeFilterCount > 0 ? `(${activeFilterCount})` : ''}
-        </Button>
-        {activeFilterCount > 0 && (
+    <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 pt-4 lg:pt-6 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6">
+      {/* Mobile / Tablet Quick Category Bar (Zepto / Blinkit style) */}
+      <div className="lg:hidden space-y-2.5">
+        <div className="flex flex-nowrap overflow-x-auto no-scrollbar gap-2 pb-0.5">
           <button
             type="button"
-            onClick={() => { setSearchParams({}); setFiltersOpen(false); }}
-            className="text-xs font-bold text-red-600 cursor-pointer"
+            onClick={() => updateParam('category', '')}
+            className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+              !category ? 'bg-[#123C2A] text-[#A8E64C]' : 'bg-white border border-[#123C2A]/12 text-[#556058]'
+            }`}
           >
-            Clear all
+            All Categories
           </button>
-        )}
+          {(categories || []).map((c: any) => (
+            <button
+              key={c._id}
+              type="button"
+              onClick={() => updateParam('category', c.slug)}
+              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                category === c.slug ? 'bg-[#123C2A] text-[#A8E64C]' : 'bg-white border border-[#123C2A]/12 text-[#556058]'
+              }`}
+            >
+              <span>{c.icon}</span>
+              <span>{c.name}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <Button size="sm" variant="outline" onClick={() => setFiltersOpen((v) => !v)}>
+            <SlidersHorizontal className="w-4 h-4" /> Filters {activeFilterCount > 0 ? `(${activeFilterCount})` : ''}
+          </Button>
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={() => { setSearchParams({}); setFiltersOpen(false); setCatQuery(''); }}
+              className="text-xs font-bold text-red-600 cursor-pointer"
+            >
+              Clear all
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Sidebar Filters */}
@@ -128,16 +267,16 @@ export function CatalogPage() {
 
           <div>
             <div className="text-xs font-bold text-[#18251C] mb-2">Brand</div>
-            <select
+            <FilterSelect
+              fullWidth
               value={brand}
-              onChange={(e) => updateParam('brand', e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-[#123C2A]/15 text-xs bg-white"
-            >
-              <option value="">All Brands</option>
-              {(brands || []).map((b: any) => (
-                <option key={b._id} value={b.slug}>{b.name}</option>
-              ))}
-            </select>
+              placeholder="All Brands"
+              onChange={(val) => updateParam('brand', val)}
+              options={[
+                { value: '', label: 'All Brands' },
+                ...(brands || []).map((b: any) => ({ value: b.slug, label: b.name })),
+              ]}
+            />
           </div>
 
           <div>
@@ -176,24 +315,121 @@ export function CatalogPage() {
 
       {/* Main Grid */}
       <div className="lg:col-span-9 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-[#123C2A]/8 px-4 py-3">
-          <div>
-            <h1 className="text-lg font-extrabold text-[#18251C]">
-              {q ? `Results for "${q}"` : category ? categories?.find((c: any) => c.slug === category)?.name || 'Catalogue' : 'All Groceries & Essentials'}
-            </h1>
-            <p className="text-xs text-[#778078]">{data?.meta?.total ?? 0} live products in stock</p>
+        <div className="bg-white rounded-2xl border border-[#123C2A]/8 px-3.5 sm:px-4 py-3 space-y-3">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {category && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = new URLSearchParams(searchParams);
+                    next.delete('category');
+                    next.delete('page');
+                    setSearchParams(next);
+                  }}
+                  aria-label="Back to all categories"
+                  className="h-9 w-9 rounded-xl bg-[#F4F6F1] hover:bg-[#A8E64C]/30 text-[#123C2A] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+              )}
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-extrabold text-[#18251C] truncate capitalize flex items-center gap-1.5">
+                  {activeCategoryObj?.icon && <span className="text-lg">{activeCategoryObj.icon}</span>}
+                  <span>{activeTitle}</span>
+                </h1>
+                <p className="text-[11px] sm:text-xs text-[#778078]">
+                  {data?.meta?.total ?? 0} live product(s){q ? ` matching "${q}"` : ' in stock'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Zepto / Blinkit style Search-in-Category Icon */}
+              <button
+                type="button"
+                onClick={() => {
+                  setCatSearchOpen((v) => !v);
+                  if (catSearchOpen && catQuery) setCatQuery('');
+                }}
+                aria-label={catSearchOpen ? 'Close category search' : `Search in ${activeTitle}`}
+                className={`h-9 w-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
+                  catSearchOpen || q
+                    ? 'bg-[#123C2A] text-[#A8E64C] border-[#123C2A]'
+                    : 'bg-[#F4F6F1] text-[#123C2A] border-[#123C2A]/12 hover:bg-[#A8E64C]/25'
+                }`}
+              >
+                {catSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
+              </button>
+
+              <div className="hidden sm:block">
+                <FilterSelect
+                  value={sort}
+                  align="right"
+                  placeholder="Sort: Relevance"
+                  onChange={(val) => updateParam('sort', val)}
+                  options={[
+                    { value: '', label: 'Sort: Relevance' },
+                    { value: 'price_asc', label: 'Price: Low to High' },
+                    { value: 'price_desc', label: 'Price: High to Low' },
+                    { value: 'rating', label: 'Highest Rated' },
+                    { value: 'name', label: 'Name (A–Z)' },
+                  ]}
+                />
+              </div>
+            </div>
           </div>
-          <select
-            value={sort}
-            onChange={(e) => updateParam('sort', e.target.value)}
-            className="h-9 px-3 rounded-xl border border-[#123C2A]/15 text-xs font-semibold bg-[#F4F6F1]"
-          >
-            <option value="">Sort: Relevance</option>
-            <option value="price_asc">Price: Low to High</option>
-            <option value="price_desc">Price: High to Low</option>
-            <option value="rating">Highest Rated</option>
-            <option value="name">Name (A–Z)</option>
-          </select>
+
+          {/* Expandable Search-Inside-Category Input */}
+          {catSearchOpen && (
+            <div className="flex items-center h-10 rounded-xl bg-[#F4F6F1] border border-[#123C2A]/15 px-3 focus-within:bg-white focus-within:ring-2 focus-within:ring-[#A8E64C] focus-within:border-[#123C2A] transition-all">
+              <Search className="w-4 h-4 text-[#778078] shrink-0 mr-2" />
+              <input
+                autoFocus
+                value={catQuery}
+                onChange={(e) => setCatQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setCatQuery('');
+                    setCatSearchOpen(false);
+                  }
+                }}
+                placeholder={category ? `Search in ${activeTitle}...` : 'Search all groceries...'}
+                aria-label={category ? `Search in ${activeTitle}` : 'Search all groceries'}
+                className="flex-1 bg-transparent text-xs sm:text-sm text-[#18251C] placeholder:text-[#778078] focus:outline-none min-w-0"
+              />
+              {catQuery && (
+                <button
+                  type="button"
+                  onClick={() => setCatQuery('')}
+                  aria-label="Clear search"
+                  className="h-6 w-6 rounded-full hover:bg-[#123C2A]/10 text-[#778078] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Compact mobile sort bar (no duplicate Back link — top ← icon handles navigation) */}
+          <div className="sm:hidden flex items-center justify-between gap-2 pt-0.5">
+            <span className="text-[11px] font-semibold text-[#778078]">
+              {activeFilterCount > 0 ? `${activeFilterCount} filter(s) active` : 'Sort products'}
+            </span>
+            <FilterSelect
+              value={sort}
+              align="right"
+              placeholder="Sort: Relevance"
+              onChange={(val) => updateParam('sort', val)}
+              options={[
+                { value: '', label: 'Sort: Relevance' },
+                { value: 'price_asc', label: 'Price: Low to High' },
+                { value: 'price_desc', label: 'Price: High to Low' },
+                { value: 'rating', label: 'Highest Rated' },
+                { value: 'name', label: 'Name (A–Z)' },
+              ]}
+            />
+          </div>
         </div>
 
         {isLoading ? (
@@ -202,6 +438,7 @@ export function CatalogPage() {
           </div>
         ) : !data?.data?.length ? (
           <EmptyState
+            className="py-8 sm:py-12"
             title="No matching products found"
             description="Try removing a filter or searching with another keyword."
             action={<Button onClick={() => setSearchParams({})}>Clear all filters</Button>}

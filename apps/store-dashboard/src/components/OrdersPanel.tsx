@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Printer, Search, CheckCircle2, AlertTriangle, Clock } from 'lucide-react';
-import { Badge, Button, Card, ConfirmDialog, Modal, OrderStatusBadge } from '@grocdash/ui';
+import { Printer, Search, CheckCircle2, AlertTriangle, Clock, ScanLine } from 'lucide-react';
+import { Badge, Button, Card, ConfirmDialog, Modal, OrderStatusBadge, Select, Skeleton } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
 
@@ -9,6 +9,7 @@ export function OrdersPanel({ onNotice }: { onNotice: (msg: string) => void }) {
   const qc = useQueryClient();
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
+  const [scanSku, setScanSku] = useState('');
   const [slipOrder, setSlipOrder] = useState<any>(null);
   const [cancelOrder, setCancelOrder] = useState<any>(null);
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -19,10 +20,28 @@ export function OrdersPanel({ onNotice }: { onNotice: (msg: string) => void }) {
     return () => clearInterval(id);
   }, []);
 
-  const { data: orders } = useQuery({
+  const { data: orders, isLoading } = useQuery({
     queryKey: ['store-orders', statusFilter],
     queryFn: async () => (await api.get<any[]>(`/store/orders?status=${statusFilter}`)).data,
   });
+
+  async function handleBarcodeScan(e: React.FormEvent) {
+    e.preventDefault();
+    const code = scanSku.trim().toLowerCase();
+    if (!code) return;
+    for (const o of orders || []) {
+      if (!['ACCEPTED', 'PICKING', 'PAYMENT_CONFIRMED'].includes(o.status)) continue;
+      const match = (o.items || []).find((i: any) => !i.picked && (i.variantSku.toLowerCase() === code || i.name.toLowerCase().includes(code)));
+      if (match) {
+        await updateItem(o._id, match.variantSku, { picked: true });
+        onNotice(`Scanned & picked: ${match.name} (${o.orderNumber})`);
+        setScanSku('');
+        return;
+      }
+    }
+    onNotice(`No unpicked item matched SKU "${scanSku.trim()}"`);
+    setScanSku('');
+  }
 
   const filtered = (orders || []).filter(
     (o) =>
@@ -79,7 +98,23 @@ export function OrdersPanel({ onNotice }: { onNotice: (msg: string) => void }) {
         </div>
       </div>
 
-      {filtered.length === 0 ? (
+      {/* Fast Barcode / SKU Scan Picker Bar */}
+      <form onSubmit={handleBarcodeScan} className="flex gap-2 bg-white rounded-2xl border border-[#123C2A]/10 p-2.5">
+        <div className="relative flex-1">
+          <ScanLine className="w-4 h-4 text-[#123C2A] absolute left-3 top-2.5" />
+          <input
+            value={scanSku}
+            onChange={(e) => setScanSku(e.target.value)}
+            placeholder="Scan barcode / enter SKU or item name + Enter to auto-pick..."
+            className="w-full h-9 pl-9 pr-3 rounded-xl bg-[#F4F6F1] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#A8E64C]"
+          />
+        </div>
+        <Button type="submit" size="sm" variant="secondary">Pick</Button>
+      </form>
+
+      {isLoading ? (
+        <div className="space-y-3"><Skeleton className="h-36" /><Skeleton className="h-36" /></div>
+      ) : filtered.length === 0 ? (
         <Card className="p-10 text-center text-sm text-[#778078]">No matching orders found.</Card>
       ) : (
         <div className="grid gap-4">
@@ -128,17 +163,20 @@ export function OrdersPanel({ onNotice }: { onNotice: (msg: string) => void }) {
                           {item.quantity}× {item.name}
                         </span>
                       </label>
-                      <div className="flex items-center justify-between gap-1 text-[10px]">
-                        <span className="text-[#778078]">{item.unitLabel}</span>
-                        <select
-                          value={item.status || 'ACTIVE'}
-                          onChange={(e) => updateItem(o._id, item.variantSku, { status: e.target.value })}
-                          className="px-1.5 py-0.5 rounded bg-white border border-[#123C2A]/15 font-semibold"
-                        >
-                          <option value="ACTIVE">In Stock</option>
-                          <option value="OUT_OF_STOCK">Out of Stock</option>
-                          <option value="SUBSTITUTED">Substituted</option>
-                        </select>
+                      <div className="flex items-center justify-between gap-2 text-[10px]">
+                        <span className="text-[#778078] shrink-0">{item.unitLabel}</span>
+                        <div className="w-28">
+                          <Select
+                            value={item.status || 'ACTIVE'}
+                            align="right"
+                            onChange={(status) => updateItem(o._id, item.variantSku, { status })}
+                            options={[
+                              { value: 'ACTIVE', label: 'In Stock' },
+                              { value: 'OUT_OF_STOCK', label: 'Out of Stock' },
+                              { value: 'SUBSTITUTED', label: 'Substituted' },
+                            ]}
+                          />
+                        </div>
                       </div>
                     </div>
                   ))}

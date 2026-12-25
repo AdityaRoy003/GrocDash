@@ -4,6 +4,10 @@ import { inventoryAdjustSchema } from '@grocdash/validation';
 import {
   Store,
   StoreEmployee,
+  StoreSupplier,
+  StorePurchaseOrder,
+  StockMovement,
+  AuditLog,
   Inventory,
   InventoryBatch,
   Product,
@@ -181,6 +185,17 @@ router.post(
       { storeId, productId: batch.productId, variantSku: batch.variantSku },
       { $inc: { availableQty: -qty } }
     );
+    await StockMovement.create({
+      storeId,
+      productId: batch.productId,
+      variantSku: batch.variantSku,
+      type: 'WRITEOFF',
+      delta: -qty,
+      qtyAfter: Math.max(0, batch.remainingQty),
+      reason: req.body.reason || `Batch ${batch.batchNumber} write-off`,
+      actorId: req.user!.userId as any,
+      actorEmail: req.user!.email,
+    });
     await writeAuditLog({
       actorId: req.user!.userId,
       actorRole: req.user!.role,
@@ -206,7 +221,21 @@ router.patch(
   '/notifications/read-all',
   asyncHandler(async (req, res) => {
     await Notification.updateMany({ userId: req.user!.userId, isRead: false }, { isRead: true });
-    res.json({ success: true, data: { updated: true } });
+    res.json({ success: true, data: { updated: true, unreadCount: 0 } });
+  })
+);
+
+router.patch(
+  '/notifications/:id/read',
+  asyncHandler(async (req, res) => {
+    const updated = await Notification.findOneAndUpdate(
+      { _id: req.params.id, userId: req.user!.userId },
+      { $set: { isRead: true } },
+      { new: true }
+    );
+    if (!updated) throw new AppError('Notification not found', 404);
+    const unreadCount = await Notification.countDocuments({ userId: req.user!.userId, isRead: false });
+    res.json({ success: true, data: { _id: String(updated._id), isRead: true, unreadCount } });
   })
 );
 
@@ -303,6 +332,18 @@ router.post(
     if (sellingPricePaise) inv.sellingPricePaise = sellingPricePaise;
     if (mrpPaise) inv.mrpPaise = mrpPaise;
     await inv.save();
+
+    await StockMovement.create({
+      storeId,
+      productId,
+      variantSku,
+      type: 'ADJUST',
+      delta,
+      qtyAfter: newQty,
+      reason: reason || 'Manual store adjustment',
+      actorId: req.user!.userId as any,
+      actorEmail: req.user!.email,
+    });
 
     if (sellingPricePaise && sellingPricePaise < oldPrice) {
       await Product.findByIdAndUpdate(productId, { sellingPricePaise });
@@ -557,6 +598,354 @@ router.get(
         },
         dailySales: Array.from(dailyMap.values()),
         topProducts,
+      },
+    });
+  })
+);
+
+// ==================== BATCH CREATE (FEFO), SUPPLIERS, POs, LEDGER & AI INVENTORY ====================
+
+// Create new stock batch directly & increment store Inventory
+router.post(
+  '/batches',
+  authorize('STORE_MANAGER', 'ADMIN', 'SUPER_ADMIN'),
+  asyncHandler(async (req, res) => {
+    const storeId = await resolveStoreId(req);
+    const { productId, variantSku, batchNumber, quantity, expiryDate, costPricePaise = 0 } = req.body;
+    const qty = Math.max(1, Number(quantity) || 0);
+    if (!productId || !variantSku || !batchNumber) {
+      throw new AppError('productId, variantSku, and batchNumber are required', 400);
+    }
+    const batch = await InventoryBatch.create({
+      storeId,
+      productId,
+      variantSku,
+      batchNumber: String(batchNumber).trim(),
+      quantity: qty,
+      remainingQty: qty,
+      expiryDate: expiryDate ? new Date(expiryDate) : undefined,
+      costPricePaise: Number(costPricePaise) || 0,
+    });
+    const inv = await Inventory.findOneAndUpdate(
+      { storeId, productId, variantSku },
+      { $inc: { availableQty: qty } },
+      { new: true }
+    );
+    await StockMovement.create({
+      storeId,
+      productId,
+      variantSku,
+      type: 'BATCH_CREATE',
+      delta: qty,
+      qtyAfter: inv?.availableQty ?? qty,
+      reason: `Batch ${batch.batchNumber} received`,
+      actorId: req.user!.userId as any,
+      actorEmail: req.user!.email,
+    });
+    res.status(201).json({ success: true, data: batch });
+  })
+);
+
+// Suppliers CRUD (strictly store-isolated)
+router.get(
+  '/suppliers',
+  asyncHandler(async (req, res) => {
+    const storeId = await resolveStoreId(req);
+    const suppliers = await StoreSupplier.find({ storeId, isActive: true }).sort({ createdAt: -1 }).lean();
+    res.json({ success: true, data: suppliers });
+  })
+);
+
+router.post(
+  '/suppliers',
+  authorize('STORE_MANAGER', 'ADMIN', 'SUPER_ADMIN'),
+  asyncHandler(async (req, res) => {
+    const storeId = await resolveStoreId(req);
+    const { name, contactName, phone, email, gstNumber, address, categories = [], paymentTerms = 'Net 15' } = req.body;
+    if (!name || String(name).trim().length < 2) throw new AppError('Supplier name is required', 400);
+    const supplier = await StoreSupplier.create({
+      storeId,
+      name: String(name).trim(),
+      contactName,
+      phone,
+      email,
+      gstNumber,
+      address,
+      categories,
+      paymentTerms,
+    });
+    await writeAuditLog({
+      actorId: req.user!.userId,
+      actorEmail: req.user!.email,
+      actorRole: req.user!.role,
+      action: 'SUPPLIER_CREATED',
+      entity: 'StoreSupplier',
+      entityId: String(supplier._id),
+      metadata: { storeId, name: supplier.name },
+    });
+    res.status(201).json({ success: true, data: supplier });
+  })
+);
+
+router.delete(
+  '/suppliers/:id',
+  authorize('STORE_MANAGER', 'ADMIN', 'SUPER_ADMIN'),
+  asyncHandler(async (req, res) => {
+    const storeId = await resolveStoreId(req);
+    await StoreSupplier.findOneAndUpdate({ _id: req.params.id, storeId }, { isActive: false });
+    res.json({ success: true, data: { deleted: true } });
+  })
+);
+
+// Purchase Orders & Atomic Stock Receiving (prevents duplicate receipt!)
+router.get(
+  '/purchase-orders',
+  asyncHandler(async (req, res) => {
+    const storeId = await resolveStoreId(req);
+    const pos = await StorePurchaseOrder.find({ storeId })
+      .populate('supplierId', 'name contactName phone')
+      .sort({ createdAt: -1 })
+      .limit(60)
+      .lean();
+    res.json({ success: true, data: pos });
+  })
+);
+
+router.post(
+  '/purchase-orders',
+  authorize('STORE_MANAGER', 'ADMIN', 'SUPER_ADMIN'),
+  asyncHandler(async (req, res) => {
+    const storeId = await resolveStoreId(req);
+    const { supplierId, items = [], expectedDate, notes } = req.body;
+    if (!supplierId || !Array.isArray(items) || items.length === 0) {
+      throw new AppError('Supplier and at least one item are required', 400);
+    }
+    const supplier = await StoreSupplier.findOne({ _id: supplierId, storeId });
+    if (!supplier) throw new AppError('Supplier not found for this store', 404);
+
+    const normalizedItems = [];
+    for (const item of items) {
+      const prod = await Product.findById(item.productId).lean();
+      if (!prod) continue;
+      const qty = Math.max(1, Number(item.qty) || 1);
+      const unitCostPaise = Math.max(0, Number(item.unitCostPaise) || Math.round(prod.sellingPricePaise * 0.78));
+      normalizedItems.push({
+        productId: prod._id,
+        variantSku: item.variantSku || prod.variants?.[0]?.sku || 'SKU',
+        name: prod.name,
+        qty,
+        unitCostPaise,
+        totalPaise: qty * unitCostPaise,
+        batchNumber: item.batchNumber || undefined,
+        expiryDate: item.expiryDate ? new Date(item.expiryDate) : undefined,
+      });
+    }
+    if (!normalizedItems.length) throw new AppError('No valid products found for PO', 400);
+    const totalCostPaise = normalizedItems.reduce((s, i) => s + i.totalPaise, 0);
+    const poNumber = `PO-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+
+    const po = await StorePurchaseOrder.create({
+      storeId,
+      poNumber,
+      supplierId,
+      items: normalizedItems,
+      status: 'APPROVED',
+      totalCostPaise,
+      expectedDate: expectedDate ? new Date(expectedDate) : new Date(Date.now() + 2 * 86400_000),
+      notes,
+      createdBy: req.user!.userId as any,
+    });
+    await writeAuditLog({
+      actorId: req.user!.userId,
+      actorEmail: req.user!.email,
+      actorRole: req.user!.role,
+      action: 'PO_CREATED',
+      entity: 'StorePurchaseOrder',
+      entityId: String(po._id),
+      metadata: { storeId, poNumber, totalCostPaise },
+    });
+    res.status(201).json({ success: true, data: po });
+  })
+);
+
+router.post(
+  '/purchase-orders/:poId/receive',
+  authorize('STORE_MANAGER', 'ADMIN', 'SUPER_ADMIN'),
+  asyncHandler(async (req, res) => {
+    const storeId = await resolveStoreId(req);
+    // Atomic state transition prevents duplicate stock receipts!
+    const po = await StorePurchaseOrder.findOneAndUpdate(
+      { _id: req.params.poId, storeId, status: { $in: ['DRAFT', 'APPROVED', 'SENT'] } },
+      { status: 'RECEIVED', receivedAt: new Date(), invoiceNumber: req.body?.invoiceNumber || undefined },
+      { new: true }
+    );
+    if (!po) throw new AppError('Purchase order not found or already received/cancelled', 409);
+
+    for (const item of po.items) {
+      const inv = await Inventory.findOneAndUpdate(
+        { storeId, productId: item.productId, variantSku: item.variantSku },
+        { $inc: { availableQty: item.qty } },
+        { new: true }
+      );
+      if (item.batchNumber || item.expiryDate) {
+        await InventoryBatch.create({
+          storeId,
+          productId: item.productId,
+          variantSku: item.variantSku,
+          batchNumber: item.batchNumber || `${po.poNumber}-${item.variantSku.slice(-4)}`,
+          quantity: item.qty,
+          remainingQty: item.qty,
+          expiryDate: item.expiryDate,
+          costPricePaise: item.unitCostPaise,
+        });
+      }
+      await StockMovement.create({
+        storeId,
+        productId: item.productId,
+        variantSku: item.variantSku,
+        type: 'PO_RECEIPT',
+        delta: item.qty,
+        qtyAfter: inv?.availableQty ?? item.qty,
+        reason: `Received via ${po.poNumber}`,
+        actorId: req.user!.userId as any,
+        actorEmail: req.user!.email,
+      });
+    }
+
+    await writeAuditLog({
+      actorId: req.user!.userId,
+      actorEmail: req.user!.email,
+      actorRole: req.user!.role,
+      action: 'PO_RECEIVED',
+      entity: 'StorePurchaseOrder',
+      entityId: String(po._id),
+      metadata: { storeId, poNumber: po.poNumber, itemsCount: po.items.length },
+    });
+    res.json({ success: true, data: po });
+  })
+);
+
+// Stock Movement Ledger & Store Audit Logs
+router.get(
+  '/stock-movements',
+  asyncHandler(async (req, res) => {
+    const storeId = await resolveStoreId(req);
+    const list = await StockMovement.find({ storeId })
+      .populate('productId', 'name unitLabel')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    res.json({ success: true, data: list });
+  })
+);
+
+router.get(
+  '/audit-logs',
+  asyncHandler(async (req, res) => {
+    const storeId = await resolveStoreId(req);
+    const logs = await AuditLog.find({
+      $or: [{ entityId: storeId }, { 'metadata.storeId': storeId }],
+    })
+      .sort({ createdAt: -1 })
+      .limit(80)
+      .lean();
+    res.json({ success: true, data: logs });
+  })
+);
+
+// Real-Data AI Inventory Intelligence & Natural Language Store Query Assistant
+router.get(
+  '/ai-inventory',
+  asyncHandler(async (req, res) => {
+    const storeId = await resolveStoreId(req);
+    const query = String(req.query.q || '').trim().toLowerCase();
+    const soon14 = new Date(Date.now() + 14 * 86400_000);
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 86400_000);
+
+    const [inventory, batches, orders] = await Promise.all([
+      Inventory.find({ storeId }).populate('productId', 'name unitLabel').lean(),
+      InventoryBatch.find({ storeId, remainingQty: { $gt: 0 } }).populate('productId', 'name').sort({ expiryDate: 1 }).lean(),
+      Order.find({ storeId, status: { $nin: ['CANCELLED', 'PAYMENT_FAILED'] }, createdAt: { $gte: thirtyDaysAgo } }).select('items').lean(),
+    ]);
+
+    const soldMap = new Map<string, number>();
+    for (const o of orders) {
+      for (const i of o.items) {
+        soldMap.set(i.variantSku, (soldMap.get(i.variantSku) || 0) + i.quantity);
+      }
+    }
+
+    const totalValuePaise = inventory.reduce((s, r) => s + r.availableQty * r.sellingPricePaise, 0);
+    const lowStock = inventory.filter((r) => r.availableQty <= r.lowStockThreshold);
+    const outOfStock = inventory.filter((r) => r.availableQty <= 0);
+    const expiringSoon = batches.filter((b) => b.expiryDate && new Date(b.expiryDate) <= soon14);
+    const slowMoving = inventory
+      .filter((r) => r.availableQty >= 10 && (soldMap.get(r.variantSku) || 0) <= 1)
+      .slice(0, 12)
+      .map((r: any) => ({
+        name: r.productId?.name || r.variantSku,
+        variantSku: r.variantSku,
+        availableQty: r.availableQty,
+        soldLast30d: soldMap.get(r.variantSku) || 0,
+      }));
+
+    const reorderSuggestions = lowStock.slice(0, 15).map((r: any) => {
+      const sold30d = soldMap.get(r.variantSku) || 0;
+      const suggestedQty = Math.max(15, sold30d, r.lowStockThreshold * 3);
+      return {
+        productId: String(r.productId?._id || r.productId),
+        name: r.productId?.name || r.variantSku,
+        variantSku: r.variantSku,
+        availableQty: r.availableQty,
+        lowStockThreshold: r.lowStockThreshold,
+        soldLast30d: sold30d,
+        suggestedQty,
+      };
+    });
+
+    // Honest data-backed answer for natural language queries
+    let answer = '';
+    if (query) {
+      if (/expir|shelf|batch/.test(query)) {
+        answer = expiringSoon.length
+          ? `${expiringSoon.length} batch(es) expire within 14 days. Earliest: ${(expiringSoon[0] as any).productId?.name || expiringSoon[0].variantSku} (Batch ${expiringSoon[0].batchNumber}).`
+          : 'No active stock batches are expiring within the next 14 days.';
+      } else if (/value|worth|money/.test(query)) {
+        answer = `Your current store inventory value (at selling price) is ₹${Math.round(totalValuePaise / 100).toLocaleString('en-IN')} across ${inventory.length} SKU(s).`;
+      } else if (/low|out|reorder|stock/.test(query)) {
+        answer = `${lowStock.length} SKU(s) are at or below threshold (${outOfStock.length} completely out of stock). Top suggestion: restock ${reorderSuggestions[0]?.name || 'low-stock SKUs'}.`;
+      } else if (/slow|dead|mov/.test(query)) {
+        answer = `${slowMoving.length} SKU(s) have high stock (≥10) and low sales velocity (≤1 unit sold in 30 days).`;
+      } else if (/top|best|sell/.test(query)) {
+        const top = Array.from(soldMap.entries()).sort((a, b) => b[1] - a[1])[0];
+        answer = top ? `Highest velocity SKU in the last 30 days is ${top[0]} with ${top[1]} unit(s) sold.` : 'No sales recorded yet in the last 30 days.';
+      } else {
+        answer = `Store snapshot: ${inventory.length} SKUs (₹${Math.round(totalValuePaise / 100).toLocaleString('en-IN')} value), ${lowStock.length} low-stock, ${expiringSoon.length} expiring soon, ${slowMoving.length} slow-moving.`;
+      }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        summary: {
+          totalSkus: inventory.length,
+          totalValuePaise,
+          lowStockCount: lowStock.length,
+          outOfStockCount: outOfStock.length,
+          expiringSoonCount: expiringSoon.length,
+          slowMovingCount: slowMoving.length,
+        },
+        reorderSuggestions,
+        expiringSoon: expiringSoon.map((b: any) => ({
+          _id: String(b._id),
+          batchNumber: b.batchNumber,
+          name: b.productId?.name || b.variantSku,
+          variantSku: b.variantSku,
+          remainingQty: b.remainingQty,
+          expiryDate: b.expiryDate,
+        })),
+        slowMoving,
+        answer,
       },
     });
   })

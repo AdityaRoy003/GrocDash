@@ -5,6 +5,7 @@ import { Provider, useDispatch } from 'react-redux';
 import { ErrorBoundary, SplashLoader } from '@grocdash/ui';
 import { store, setUser, setCart, setLocation, clearUser } from './store';
 import { api, disconnectSocket, setUnauthorizedHandler } from './lib/api';
+import { getGuestItems, toCartSummaryDTO } from './lib/guestCart';
 import { Layout } from './components/Layout';
 import { LandingPage } from './pages/LandingPage';
 import { HomePage } from './pages/HomePage';
@@ -23,6 +24,7 @@ const SmartBasketPage = React.lazy(() => import('./pages/SmartBasketPage').then(
 const GroupCartPage = React.lazy(() => import('./pages/GroupCartPage').then((m) => ({ default: m.GroupCartPage })));
 const ProfilePage = React.lazy(() => import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })));
 const AuthPage = React.lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })));
+const ResetPasswordPage = React.lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -57,6 +59,8 @@ function Bootstrap({ children }: { children: React.ReactNode }) {
         .finally(() => setHydrated(true));
     } else {
       dispatch(setUser(null));
+      const guestItems = getGuestItems();
+      if (guestItems.length) dispatch(setCart(toCartSummaryDTO(guestItems)));
       setHydrated(true);
     }
 
@@ -121,6 +125,7 @@ export function App() {
                   <Route path="/group-cart" element={<ShopLayout><GroupCartPage /></ShopLayout>} />
                   <Route path="/profile" element={<ShopLayout><ProfilePage /></ShopLayout>} />
                   <Route path="/auth" element={<ShopLayout><AuthPage /></ShopLayout>} />
+                  <Route path="/reset-password" element={<ShopLayout><ResetPasswordPage /></ShopLayout>} />
                 </Routes>
               </Suspense>
             </Bootstrap>

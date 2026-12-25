@@ -1,7 +1,7 @@
 import React, { Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { motion } from 'framer-motion';
 import {
   ArrowRight,
@@ -12,22 +12,24 @@ import {
   ChefHat,
   Box,
   RefreshCw,
+  Store,
+  MapPin,
 } from 'lucide-react';
 import { Badge, Button, Card, Skeleton } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
-import type { RootState } from '../store';
+import { pushToast, setLocation, type RootState } from '../store';
 import { ProductCard } from '../components/ProductCard';
-import { MascotFallback } from '../components/three/MascotFallback';
 
-const HeroGroceryScene = React.lazy(() =>
-  import('../components/three/GrocDash3D').then((m) => ({ default: m.HeroGroceryScene }))
+const HeroScooterScene = React.lazy(() =>
+  import('../components/landing/Landing3D').then((m) => ({ default: m.HeroScooterScene }))
 );
 const Product3DShowcase = React.lazy(() =>
   import('../components/three/GrocDash3D').then((m) => ({ default: m.Product3DShowcase }))
 );
 
 export function HomePage() {
+  const dispatch = useDispatch();
   const user = useSelector((s: RootState) => s.auth.user);
   const location = useSelector((s: RootState) => s.location);
   const [selected3D, setSelected3D] = useState<any>(null);
@@ -41,100 +43,108 @@ export function HomePage() {
     },
   });
 
+  const { data: zoneData } = useQuery({
+    queryKey: ['location-zones'],
+    staleTime: 60_000,
+    queryFn: async () => (await api.get<any>('/location/zones')).data,
+  });
+
   const active3DItem = selected3D || data?.featured3D?.[0];
+  const nearbyStores: any[] = zoneData?.stores || [];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 pt-5 space-y-10">
-      {/* Immersive 3D Brand Hero */}
-      <section className="rounded-[28px] bg-gradient-to-br from-[#123C2A] via-[#195038] to-[#0d2d1f] text-white overflow-hidden relative shadow-xl">
-        <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-[#A8E64C]/18 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -left-12 w-72 h-72 rounded-full bg-[#FFB84D]/15 blur-3xl pointer-events-none" />
+    <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 pt-4 sm:pt-5 space-y-8 sm:space-y-10">
+      {/* Compact Realistic 3D Brand Hero */}
+      <section className="rounded-3xl bg-gradient-to-br from-[#09251A] via-[#123C2A] to-[#0c2e20] text-white overflow-hidden relative shadow-xl">
+        <div className="absolute -top-20 -right-20 w-80 h-80 rounded-full bg-[#A8E64C]/12 blur-3xl pointer-events-none" />
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-6 px-6 py-8 md:px-12 md:py-10 relative z-10">
-          <div className="lg:col-span-6 space-y-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-4 sm:gap-6 px-5 py-6 md:px-10 md:py-8 relative z-10">
+          <div className="lg:col-span-6 space-y-3.5 sm:space-y-4">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#A8E64C] text-[#123C2A] text-xs font-extrabold">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#A8E64C] text-[#123C2A] text-[11px] font-extrabold">
                 <Clock className="w-3.5 h-3.5" />
                 {location.eta?.serviceable
                   ? `Est. ${location.eta.estimatedMinutesMin}–${location.eta.estimatedMinutesMax} mins • ${location.eta.storeName}`
-                  : 'Honest Store-Based ETAs • Bengaluru'}
+                  : 'Honest Store-Based ETAs'}
               </span>
-              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/12 text-white text-xs font-semibold">
-                <Sparkles className="w-3.5 h-3.5 text-[#FFB84D]" /> AI-Powered 3D Mart
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-white text-[11px] font-semibold">
+                Delivered Fresh
               </span>
             </div>
 
             <motion.h1
-              initial={{ opacity: 0, y: 12 }}
+              initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45 }}
-              className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.08]"
+              transition={{ duration: 0.4 }}
+              className="text-2xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight leading-[1.08]"
             >
-              {user ? `Hi ${user.name.split(' ')[0]}, fresh` : 'Fresh'}{' '}
-              <span className="text-[#A8E64C]">Groceries.</span>
+              Fresh Groceries.{' '}
+              <span className="text-[#A8E64C]">Everyday Essentials.</span>
               <br />
-              Essentials. Delivered.
+              Delivered.
             </motion.h1>
 
-            <p className="text-sm sm:text-base text-white/80 max-w-lg leading-relaxed">
-              Shop 110+ Indian daily essentials with real store inventory, AI budget baskets, recipe-to-cart matching, live collaborative Group Carts, and interactive 3D previews.
+            <p className="text-xs sm:text-sm text-white/75 max-w-lg leading-relaxed">
+              {user ? `Hi ${user.name.split(' ')[0]} — ` : ''}Shop smarter with GrocDash. Discover fresh products, verified local stores, and AI-powered baskets backed by live inventory.
             </p>
 
-            <div className="flex flex-wrap gap-3 pt-1">
+            <div className="flex flex-wrap gap-2.5 pt-0.5">
               <Link to="/catalog">
-                <Button variant="secondary" size="lg">
+                <Button variant="secondary" size="md">
                   Start Shopping <ArrowRight className="w-4 h-4" />
                 </Button>
               </Link>
               <Link to="/ai-shopping">
-                <Button variant="outline" size="lg" className="!bg-white/10 !text-white !border-white/25 hover:!bg-white/20">
+                <Button variant="outline" size="md" className="!bg-white/10 !text-white !border-white/25 hover:!bg-white/20">
                   <Sparkles className="w-4 h-4 text-[#A8E64C]" /> Ask AI Assistant
                 </Button>
               </Link>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 pt-2 max-w-md text-xs text-white/75">
-              <div className="flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-[#A8E64C] shrink-0" /> Atomic stock lock</div>
-              <div className="flex items-center gap-1.5"><Users className="w-4 h-4 text-[#A8E64C] shrink-0" /> Shared Group Cart</div>
-              <div className="flex items-center gap-1.5"><RefreshCw className="w-4 h-4 text-[#A8E64C] shrink-0" /> Smart Basket</div>
+            <div className="hidden sm:grid grid-cols-3 gap-3 pt-1 max-w-md text-[11px] text-white/75">
+              <div className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-[#A8E64C] shrink-0" /> Atomic stock lock</div>
+              <div className="flex items-center gap-1.5"><Users className="w-3.5 h-3.5 text-[#A8E64C] shrink-0" /> Group Cart</div>
+              <div className="flex items-center gap-1.5"><RefreshCw className="w-3.5 h-3.5 text-[#A8E64C] shrink-0" /> Smart Basket</div>
             </div>
           </div>
 
-          <div className="lg:col-span-6">
-            <Suspense fallback={<MascotFallback size="lg" className="h-[340px]" />}>
-              <HeroGroceryScene className="h-[300px] sm:h-[360px] lg:h-[400px] w-full" />
+          <div className="lg:col-span-6 hidden sm:block">
+            <Suspense fallback={<div className="h-[260px] rounded-2xl bg-white/5 animate-pulse" />}>
+              <div className="h-[240px] lg:h-[300px] w-full rounded-2xl overflow-hidden">
+                <HeroScooterScene scrollProgress={0.18} />
+              </div>
             </Suspense>
           </div>
         </div>
       </section>
 
-      {/* Categories Rail */}
+      {/* Shop by Category — Horizontal scroll rail on mobile */}
       <section>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-extrabold text-[#18251C]">Shop by category</h2>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-lg sm:text-xl font-extrabold text-[#17231B]">Shop by category</h2>
           <Link to="/catalog" className="text-xs font-bold text-[#123C2A] hover:underline inline-flex items-center gap-1">
             View all <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
         {isLoading ? (
-          <div className="grid grid-cols-4 sm:grid-cols-7 gap-3">
-            {Array.from({ length: 7 }).map((_, i) => <Skeleton key={i} className="h-24" />)}
+          <div className="flex gap-3 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-5 lg:grid-cols-7">
+            {Array.from({ length: 7 }).map((_, i) => <Skeleton key={i} className="h-24 w-24 shrink-0 sm:w-auto" />)}
           </div>
         ) : (
-          <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-7 gap-3">
+          <div className="flex overflow-x-auto no-scrollbar gap-2.5 pb-1 sm:grid sm:grid-cols-5 lg:grid-cols-7 sm:gap-3 sm:overflow-visible">
             {(data?.categories || []).map((cat: any) => (
               <Link
                 key={cat._id}
                 to={`/catalog?category=${cat.slug}`}
-                className="group bg-white rounded-2xl border border-[#123C2A]/8 p-3 text-center hover:shadow-md hover:-translate-y-0.5 transition-all"
+                className="group w-[92px] shrink-0 sm:w-auto sm:shrink bg-white rounded-2xl border border-[#123C2A]/8 p-2.5 sm:p-3 text-center hover:shadow-md hover:-translate-y-0.5 transition-all"
               >
                 <div
-                  className="h-12 w-12 mx-auto rounded-2xl flex items-center justify-center text-2xl mb-2 group-hover:scale-110 transition-transform"
-                  style={{ backgroundColor: cat.color || '#F4F6F1' }}
+                  className="h-12 w-12 mx-auto rounded-2xl flex items-center justify-center text-2xl mb-1.5 group-hover:scale-110 transition-transform"
+                  style={{ backgroundColor: cat.color || '#F5F7F3' }}
                 >
                   {cat.icon}
                 </div>
-                <div className="text-xs font-bold text-[#18251C] leading-tight line-clamp-2">{cat.name}</div>
+                <div className="text-[11px] sm:text-xs font-bold text-[#17231B] leading-tight line-clamp-2">{cat.name}</div>
               </Link>
             ))}
           </div>
@@ -173,8 +183,12 @@ export function HomePage() {
             <h2 className="text-xl font-extrabold text-[#18251C]">Buy it again</h2>
             <Link to="/orders" className="text-xs font-bold text-[#123C2A] hover:underline">Order history</Link>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
-            {data.recentlyPurchased.slice(0, 5).map((p: any) => <ProductCard key={p._id} product={p} />)}
+          <div className="flex overflow-x-auto no-scrollbar gap-3 pb-1 -mx-1 px-1 lg:grid lg:grid-cols-5 lg:gap-3.5 lg:overflow-visible">
+            {data.recentlyPurchased.slice(0, 5).map((p: any) => (
+              <div key={p._id} className="w-[46%] sm:w-[31%] shrink-0 lg:w-auto lg:shrink">
+                <ProductCard product={p} />
+              </div>
+            ))}
           </div>
         </section>
       )}
@@ -251,10 +265,66 @@ export function HomePage() {
           <h2 className="text-xl font-extrabold text-[#18251C]">Daily Deals & Trending</h2>
           <Link to="/catalog?trending=true" className="text-xs font-bold text-[#123C2A] hover:underline">Explore</Link>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
-          {(data?.trending || []).slice(0, 5).map((p: any) => <ProductCard key={p._id} product={p} />)}
+        <div className="flex overflow-x-auto no-scrollbar gap-3 pb-1 -mx-1 px-1 lg:grid lg:grid-cols-5 lg:gap-3.5 lg:overflow-visible">
+          {(data?.trending || []).slice(0, 5).map((p: any) => (
+            <div key={p._id} className="w-[46%] sm:w-[31%] shrink-0 lg:w-auto lg:shrink">
+              <ProductCard product={p} />
+            </div>
+          ))}
         </div>
       </section>
+
+      {/* Nearby Verified Store Discovery */}
+      {nearbyStores.length > 0 && (
+        <section>
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h2 className="text-lg sm:text-xl font-extrabold text-[#17231B] flex items-center gap-2">
+                <Store className="w-5 h-5 text-[#123C2A]" /> Stores near you
+              </h2>
+              <p className="text-xs text-[#778078]">Verified local dark stores & kirana partners with real stock</p>
+            </div>
+          </div>
+          <div className="flex overflow-x-auto no-scrollbar gap-3 pb-1 md:grid md:grid-cols-3 md:overflow-visible">
+            {nearbyStores.map((st: any) => {
+              const selected = location.storeId === st._id;
+              return (
+                <button
+                  key={st._id}
+                  type="button"
+                  onClick={() => {
+                    dispatch(
+                      setLocation({
+                        label: st.address?.city ? `${st.name.split('—')[1]?.trim() || st.address.city}` : st.name,
+                        pincode: st.address?.pincode || st.serviceablePincodes?.[0] || '560038',
+                        lat: st.location?.lat ?? 12.9762,
+                        lng: st.location?.lng ?? 77.6485,
+                        storeId: st._id,
+                        eta: location.eta,
+                      })
+                    );
+                    dispatch(pushToast({ message: `Browsing live stock from ${st.name}`, tone: 'info' }));
+                  }}
+                  className={`w-[260px] shrink-0 md:w-auto text-left p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+                    selected
+                      ? 'bg-[#123C2A] text-white border-[#123C2A] shadow-md'
+                      : 'bg-white border-[#123C2A]/10 hover:border-[#123C2A]/35'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className={`font-extrabold text-sm leading-snug ${selected ? 'text-white' : 'text-[#123C2A]'}`}>{st.name}</div>
+                    <Badge tone={selected ? 'lime' : 'green'}>{selected ? 'Active' : `Prep ${st.prepTimeMinutes || 15}m`}</Badge>
+                  </div>
+                  <div className={`text-[11px] mt-1.5 flex items-center gap-1 ${selected ? 'text-white/75' : 'text-[#778078]'}`}>
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{st.address?.line1 || st.address?.city} • {st.serviceRadiusKm || 6} km radius</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Recipe to Cart Recommendations */}
       <section>

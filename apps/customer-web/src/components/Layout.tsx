@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Search,
   MapPin,
@@ -20,6 +21,13 @@ import {
   ChevronDown,
   X,
   Crosshair,
+  CheckCheck,
+  CreditCard,
+  Truck,
+  RotateCcw,
+  BellRing,
+  Megaphone,
+  Info,
 } from 'lucide-react';
 import { GrocDashLogo, Button, Modal, Badge, Input } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
@@ -342,14 +350,223 @@ export function ToastStack() {
   );
 }
 
+function formatRelativeTime(iso?: string): string {
+  if (!iso) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return 'Just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d ago`;
+  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
+
+function getNotifMeta(type?: string) {
+  switch (type) {
+    case 'ORDER':
+      return { Icon: Package, bg: 'bg-[#123C2A]/10 text-[#123C2A]' };
+    case 'PAYMENT':
+      return { Icon: CreditCard, bg: 'bg-emerald-100 text-emerald-800' };
+    case 'DELIVERY':
+      return { Icon: Truck, bg: 'bg-[#A8E64C]/35 text-[#123C2A]' };
+    case 'REFUND':
+      return { Icon: RotateCcw, bg: 'bg-sky-100 text-sky-800' };
+    case 'PRICE_DROP':
+      return { Icon: BellRing, bg: 'bg-[#FFB84D]/30 text-[#7a4a00]' };
+    case 'PROMO':
+      return { Icon: Megaphone, bg: 'bg-purple-100 text-purple-800' };
+    default:
+      return { Icon: Info, bg: 'bg-[#F4F6F1] text-[#556058]' };
+  }
+}
+
+function NotificationSheet({
+  open,
+  onClose,
+  notifications,
+  unreadCount,
+  onMarkAllRead,
+  onReadOne,
+  markingRead,
+}: {
+  open: boolean;
+  onClose: () => void;
+  notifications: any[];
+  unreadCount: number;
+  onMarkAllRead: () => void;
+  onReadOne: (n: any) => void;
+  markingRead: boolean;
+}) {
+  const navigate = useNavigate();
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const shown = filter === 'unread' ? notifications.filter((n) => !n.isRead) : notifications;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end md:items-start md:justify-end bg-[#09251A]/45 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Notifications"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full md:w-[400px] md:mt-[76px] md:mr-4 bg-white rounded-t-[28px] md:rounded-3xl shadow-2xl border border-[#123C2A]/10 flex flex-col max-h-[82vh] md:max-h-[calc(100vh-100px)] overflow-hidden">
+        {/* Drag handle (mobile) */}
+        <div className="md:hidden pt-2.5 flex justify-center">
+          <div className="h-1 w-10 rounded-full bg-[#123C2A]/15" />
+        </div>
+
+        {/* Header */}
+        <div className="px-5 pt-3.5 pb-3 border-b border-[#123C2A]/8 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-base font-extrabold text-[#123C2A]">Updates & Alerts</h2>
+            {unreadCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-[#FFB84D] text-[#123C2A] text-[10px] font-extrabold">
+                {unreadCount} new
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                disabled={markingRead}
+                onClick={onMarkAllRead}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#A8E64C]/30 hover:bg-[#A8E64C]/55 text-[#123C2A] text-[11px] font-extrabold transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+                {markingRead ? 'Clearing...' : 'Mark all read'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close notifications"
+              className="h-8 w-8 rounded-full hover:bg-[#F4F6F1] text-[#556058] flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Filter pills */}
+        <div className="px-5 py-2.5 flex items-center gap-2 border-b border-[#123C2A]/6 shrink-0">
+          <button
+            type="button"
+            onClick={() => setFilter('all')}
+            className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+              filter === 'all' ? 'bg-[#123C2A] text-[#A8E64C]' : 'bg-[#F4F6F1] text-[#556058]'
+            }`}
+          >
+            All ({notifications.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter('unread')}
+            className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+              filter === 'unread' ? 'bg-[#123C2A] text-[#A8E64C]' : 'bg-[#F4F6F1] text-[#556058]'
+            }`}
+          >
+            Unread ({unreadCount})
+          </button>
+        </div>
+
+        {/* Notification List */}
+        <div className="flex-1 overflow-y-auto divide-y divide-[#123C2A]/6 pb-[calc(1rem+env(safe-area-inset-bottom))] md:pb-2">
+          {shown.length === 0 ? (
+            <div className="py-14 px-6 text-center space-y-2">
+              <div className="h-12 w-12 mx-auto rounded-2xl bg-[#F4F6F1] text-[#123C2A] flex items-center justify-center">
+                <Bell className="w-5 h-5" />
+              </div>
+              <div className="text-sm font-bold text-[#18251C]">
+                {filter === 'unread' ? "You're all caught up!" : 'No notifications yet'}
+              </div>
+              <p className="text-xs text-[#778078]">
+                Order updates, live delivery alerts, refunds, and price drops appear here instantly.
+              </p>
+            </div>
+          ) : (
+            shown.map((n: any) => {
+              const { Icon, bg } = getNotifMeta(n.type);
+              return (
+                <button
+                  key={n._id}
+                  type="button"
+                  onClick={() => {
+                    onReadOne(n);
+                    onClose();
+                    if (n.link) navigate(n.link);
+                  }}
+                  className={`w-full px-5 py-3.5 flex items-start gap-3 text-left transition-colors cursor-pointer ${
+                    n.isRead ? 'bg-white hover:bg-[#F4F6F1]/70' : 'bg-[#A8E64C]/12 hover:bg-[#A8E64C]/22'
+                  }`}
+                >
+                  <div className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${bg}`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className={`text-xs leading-snug ${n.isRead ? 'font-bold text-[#18251C]' : 'font-extrabold text-[#123C2A]'}`}>
+                        {n.title}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[10px] font-medium text-[#778078] whitespace-nowrap">
+                          {formatRelativeTime(n.createdAt)}
+                        </span>
+                        {!n.isRead && <span className="h-2 w-2 rounded-full bg-[#399918]" aria-label="Unread" />}
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-[#556058] mt-0.5 leading-relaxed line-clamp-2">{n.message}</p>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Layout({ children }: { children: React.ReactNode }) {
   const dispatch = useDispatch();
+  const qc = useQueryClient();
+  const routeLoc = useLocation();
   const user = useSelector((s: RootState) => s.auth.user);
   const location = useSelector((s: RootState) => s.location);
   const cart = useSelector((s: RootState) => s.cart.summary);
   const bounceTick = useSelector((s: RootState) => s.cart.bounceTick);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [markingRead, setMarkingRead] = useState(false);
   const [bouncing, setBouncing] = useState(false);
+
+  // Share the exact same ['notifications'] React Query key as ProfilePage so badge clears instantaneously everywhere!
+  const { data: notifData } = useQuery({
+    queryKey: ['notifications'],
+    enabled: Boolean(user),
+    staleTime: 15_000,
+    queryFn: async () => (await api.get<any>('/notifications')).data,
+  });
+
+  const notifications = notifData?.notifications || [];
+  const unreadCount: number = notifData?.unreadCount ?? 0;
 
   useEffect(() => {
     if (bounceTick > 0) {
@@ -361,15 +578,61 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!user) return;
-    api.get<any>('/notifications').then((r) => setUnreadCount(r.data.unreadCount || 0)).catch(() => {});
     const socket = getSocket();
     if (!socket) return;
-    const onNotif = () => setUnreadCount((c) => c + 1);
+    const onNotif = () => qc.invalidateQueries({ queryKey: ['notifications'] });
     socket.on('notification:new', onNotif);
     return () => {
       socket.off('notification:new', onNotif);
     };
-  }, [user]);
+  }, [user, qc]);
+
+  async function handleReadOne(n: any) {
+    if (!n || n.isRead) return;
+    // Optimistically mark this single notification read and decrease floating badge by 1
+    qc.setQueryData(['notifications'], (prev: any) => {
+      if (!prev) return prev;
+      const list = (prev.notifications || []).map((item: any) =>
+        item._id === n._id ? { ...item, isRead: true } : item
+      );
+      const nextUnread = list.filter((item: any) => !item.isRead).length;
+      return { ...prev, notifications: list, unreadCount: nextUnread };
+    });
+    try {
+      await api.patch(`/notifications/${n._id}/read`);
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+    } catch {
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+    }
+  }
+
+  async function handleMarkAllRead() {
+    setMarkingRead(true);
+    // Optimistically clear floating badge & mark items read immediately
+    qc.setQueryData(['notifications'], (prev: any) =>
+      prev
+        ? {
+            ...prev,
+            unreadCount: 0,
+            notifications: (prev.notifications || []).map((n: any) => ({ ...n, isRead: true })),
+          }
+        : prev
+    );
+    try {
+      await api.patch('/notifications/read-all');
+      await qc.invalidateQueries({ queryKey: ['notifications'] });
+      dispatch(pushToast({ message: 'All notifications marked as read', tone: 'info' }));
+    } catch (err: any) {
+      await qc.invalidateQueries({ queryKey: ['notifications'] });
+      dispatch(pushToast({ message: err.message || 'Could not mark notifications read', tone: 'error' }));
+    } finally {
+      setMarkingRead(false);
+    }
+  }
+
+  const hideMobileSearch = ['/catalog', '/profile', '/orders', '/cart', '/checkout', '/auth', '/reset-password'].some((p) =>
+    routeLoc.pathname.startsWith(p)
+  );
 
   const etaText = location.eta?.serviceable
     ? `${location.eta.estimatedMinutesMin}–${location.eta.estimatedMinutesMax} mins`
@@ -417,18 +680,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
             {user ? (
               <>
-                <Link
-                  to="/profile?tab=notifications"
-                  className="relative h-10 w-10 rounded-2xl bg-[#F4F6F1] hover:bg-[#123C2A]/10 flex items-center justify-center text-[#123C2A]"
-                  aria-label="Notifications"
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen(true)}
+                  className="relative h-10 w-10 rounded-2xl bg-[#F4F6F1] hover:bg-[#123C2A]/10 flex items-center justify-center text-[#123C2A] cursor-pointer"
+                  aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
                 >
                   <Bell className="w-4 h-4" />
                   {unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-[#FFB84D] text-[#123C2A] text-[10px] font-extrabold flex items-center justify-center">
-                      {unreadCount}
+                    <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-[#FFB84D] text-[#123C2A] text-[10px] font-extrabold flex items-center justify-center shadow-sm">
+                      {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                   )}
-                </Link>
+                </button>
                 <Link
                   to="/profile"
                   className="hidden sm:inline-flex items-center gap-2 h-10 px-3 rounded-2xl bg-[#F4F6F1] hover:bg-[#123C2A]/10 text-xs font-bold text-[#123C2A]"
@@ -488,22 +752,26 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
         </nav>
 
-        {/* Mobile Location & ETA Strip + Search Bar */}
-        <div className="lg:hidden px-4 pb-2 pt-0.5 flex items-center">
-          <button
-            type="button"
-            onClick={() => dispatch(setLocationModal(true))}
-            className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#123C2A] bg-[#F4F6F1] px-2.5 py-1 rounded-full max-w-full cursor-pointer"
-          >
-            <MapPin className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{location.label}</span>
-            <span className="text-[#399918] shrink-0">• {etaText}</span>
-            <ChevronDown className="w-3 h-3 shrink-0" />
-          </button>
-        </div>
-        <div className="md:hidden px-4 pb-3">
-          <SearchBarWithAutocomplete />
-        </div>
+        {/* Mobile Location & ETA Strip + Search Bar (hidden on utility pages for more breathing room) */}
+        {!hideMobileSearch && (
+          <>
+            <div className="lg:hidden px-4 pb-2 pt-0.5 flex items-center">
+              <button
+                type="button"
+                onClick={() => dispatch(setLocationModal(true))}
+                className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#123C2A] bg-[#F4F6F1] px-2.5 py-1 rounded-full max-w-full cursor-pointer"
+              >
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{location.label}</span>
+                <span className="text-[#399918] shrink-0">• {etaText}</span>
+                <ChevronDown className="w-3 h-3 shrink-0" />
+              </button>
+            </div>
+            <div className="md:hidden px-4 pb-3">
+              <SearchBarWithAutocomplete />
+            </div>
+          </>
+        )}
       </header>
 
       {/* Main Content */}
@@ -595,6 +863,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </nav>
 
       <LocationModal />
+      <NotificationSheet
+        open={notifOpen}
+        onClose={() => setNotifOpen(false)}
+        notifications={notifications}
+        unreadCount={unreadCount}
+        onMarkAllRead={handleMarkAllRead}
+        onReadOne={handleReadOne}
+        markingRead={markingRead}
+      />
       <ToastStack />
     </div>
   );

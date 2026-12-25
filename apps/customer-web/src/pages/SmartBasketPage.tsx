@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useDispatch, useSelector } from 'react-redux';
-import { RefreshCw, ShoppingBag, CalendarClock } from 'lucide-react';
+import { RefreshCw, ShoppingBag, CalendarClock, BellRing, Users, Sparkles, ArrowRight } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Skeleton } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
@@ -11,11 +12,24 @@ export function SmartBasketPage() {
   const user = useSelector((s: RootState) => s.auth.user);
   const storeId = useSelector((s: RootState) => s.location.storeId);
   const dispatch = useDispatch();
+  const [tab, setTab] = useState<'basket' | 'alerts' | 'groups'>('basket');
 
   const { data, isLoading } = useQuery({
     queryKey: ['smart-basket', storeId],
     enabled: Boolean(user),
     queryFn: async () => (await api.get<any[]>(`/smart-basket${storeId ? `?storeId=${storeId}` : ''}`)).data,
+  });
+
+  const { data: alerts } = useQuery({
+    queryKey: ['price-alerts'],
+    enabled: Boolean(user) && tab === 'alerts',
+    queryFn: async () => (await api.get<any[]>('/price-alerts')).data,
+  });
+
+  const { data: groupCarts } = useQuery({
+    queryKey: ['group-carts'],
+    enabled: Boolean(user) && tab === 'groups',
+    queryFn: async () => (await api.get<any[]>('/group-carts')).data,
   });
 
   async function addSingle(item: any) {
@@ -48,57 +62,146 @@ export function SmartBasketPage() {
 
   if (!user) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-16">
+      <div className="max-w-xl mx-auto px-3 sm:px-4 py-14">
         <EmptyState
           icon={<RefreshCw className="w-8 h-8" />}
-          title="Log in to unlock Smart Basket"
-          description="We analyze your real purchase history to predict replenishment intervals for milk, bread, eggs, rice and household essentials."
-          action={<Link to="/auth"><Button size="lg">Log in / Sign up</Button></Link>}
+          title="Log in to unlock Smart Shopping"
+          description="Predictive replenishment, price drop alerts, shared Group Carts, and AI budget baskets — all backed by your real order history."
+          action={<Link to="/auth?next=/smart-basket"><Button size="lg">Log in / Sign up</Button></Link>}
         />
       </div>
     );
   }
 
+  const dueCount = (data || []).filter((i) => i.isDueSoon).length;
+
   return (
-    <div className="max-w-6xl mx-auto px-4 pt-6 space-y-6">
-      <div className="rounded-3xl bg-gradient-to-r from-[#123C2A] to-[#1e5c41] text-white p-6 md:p-8 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <Badge tone="lime" className="mb-2"><CalendarClock className="w-3 h-3" /> Predictive Replenishment</Badge>
-          <h1 className="text-2xl md:text-3xl font-extrabold">Your Smart Basket</h1>
-          <p className="text-sm text-white/75 mt-1 max-w-xl">
-            Automatically calculated from your order frequency so you never run out of essentials.
+    <div className="w-full max-w-6xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 space-y-5">
+      <div className="rounded-3xl bg-gradient-to-br from-[#09251A] via-[#123C2A] to-[#1a5239] text-white p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1.5">
+          <Badge tone="lime"><CalendarClock className="w-3 h-3" /> Smart Shopping Hub</Badge>
+          <h1 className="text-2xl sm:text-3xl font-extrabold">Your Smart Essentials</h1>
+          <p className="text-xs sm:text-sm text-white/75 max-w-xl">
+            {dueCount > 0
+              ? `${dueCount} household essential(s) predicted due soon from your order history.`
+              : 'Track replenishment intervals, price alerts, and collaborative carts in one place.'}
           </p>
         </div>
-        <Button variant="secondary" size="lg" onClick={addAllDue}>
-          <ShoppingBag className="w-4 h-4" /> Approve & Add Essentials
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" onClick={addAllDue}>
+            <ShoppingBag className="w-4 h-4" /> Add Essentials
+          </Button>
+          <Link to="/ai-shopping">
+            <Button variant="outline" size="sm" className="!bg-white/10 !text-white !border-white/25 hover:!bg-white/20">
+              <Sparkles className="w-4 h-4 text-[#A8E64C]" /> AI Budget Mode
+            </Button>
+          </Link>
+        </div>
       </div>
 
-      {isLoading ? (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-36" />)}</div>
-      ) : (
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {(data || []).map((item: any) => (
-            <Card key={item.variantSku} className="p-4 flex gap-3.5">
-              <img src={item.image} alt="" className="h-20 w-20 rounded-2xl object-cover bg-[#F4F6F1] shrink-0" />
-              <div className="flex-1 min-w-0 flex flex-col">
-                <div className="flex items-start justify-between gap-2">
-                  <Badge tone={item.isDueSoon ? 'amber' : 'neutral'}>
-                    {item.isDueSoon ? 'Due Soon' : `In ${item.dueInDays}d`}
-                  </Badge>
-                  <span className="text-[11px] font-bold text-[#778078]">Every {item.estimatedIntervalDays}d</span>
+      {/* Hub tabs */}
+      <div className="flex flex-nowrap overflow-x-auto no-scrollbar gap-2 pb-0.5">
+        {[
+          { id: 'basket', label: `Smart Basket (${data?.length ?? 0})`, icon: RefreshCw },
+          { id: 'alerts', label: 'Price Alerts', icon: BellRing },
+          { id: 'groups', label: 'Group Carts', icon: Users },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id as any)}
+            className={`shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+              tab === item.id ? 'bg-[#123C2A] text-[#A8E64C]' : 'bg-white border border-[#123C2A]/12 text-[#556058]'
+            }`}
+          >
+            <item.icon className="w-3.5 h-3.5" /> {item.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'basket' && (
+        isLoading ? (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-36" />)}
+          </div>
+        ) : !(data || []).length ? (
+          <EmptyState
+            icon={<RefreshCw className="w-7 h-7" />}
+            title="Place a couple of orders to unlock predictions"
+            description="Once you order milk, bread, eggs, or rice, Smart Basket learns your exact replenishment rhythm."
+            action={<Link to="/catalog"><Button>Browse Essentials</Button></Link>}
+          />
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {(data || []).map((item: any) => (
+              <Card key={item.variantSku} className="p-3.5 flex gap-3">
+                <img src={item.image} alt="" className="h-20 w-20 rounded-2xl object-cover bg-[#F5F7F3] shrink-0" />
+                <div className="flex-1 min-w-0 flex flex-col">
+                  <div className="flex items-start justify-between gap-2">
+                    <Badge tone={item.isDueSoon ? 'amber' : 'neutral'}>
+                      {item.isDueSoon ? 'Due Soon' : `In ${item.dueInDays}d`}
+                    </Badge>
+                    <span className="text-[11px] font-bold text-[#778078]">Every {item.estimatedIntervalDays}d</span>
+                  </div>
+                  <h3 className="text-sm font-bold text-[#17231B] mt-1.5 line-clamp-1">{item.name}</h3>
+                  <p className="text-[11px] text-[#778078] line-clamp-2">{item.reason}</p>
+                  <div className="mt-auto pt-2 flex items-center justify-between">
+                    <span className="text-sm font-extrabold text-[#123C2A]">{formatINR(item.sellingPricePaise)}</span>
+                    <Button size="xs" disabled={!item.inStock} onClick={() => addSingle(item)}>
+                      {item.inStock ? 'Add' : 'Out'}
+                    </Button>
+                  </div>
                 </div>
-                <h3 className="text-sm font-bold text-[#18251C] mt-1.5 line-clamp-1">{item.name}</h3>
-                <p className="text-[11px] text-[#778078] line-clamp-2">{item.reason}</p>
-                <div className="mt-auto pt-2 flex items-center justify-between">
-                  <span className="text-sm font-extrabold text-[#123C2A]">{formatINR(item.sellingPricePaise)}</span>
-                  <Button size="xs" disabled={!item.inStock} onClick={() => addSingle(item)}>
-                    {item.inStock ? 'Add' : 'Out'}
-                  </Button>
+              </Card>
+            ))}
+          </div>
+        )
+      )}
+
+      {tab === 'alerts' && (
+        <Card className="p-4 sm:p-5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-extrabold text-[#123C2A] text-sm">Active Price Drop Watchlist</h2>
+            <Link to="/catalog" className="text-xs font-bold text-[#123C2A] hover:underline">Add more →</Link>
+          </div>
+          {!alerts?.length ? (
+            <p className="text-xs text-[#778078] py-8 text-center">No price alerts yet. Open any product detail page to set a target price.</p>
+          ) : (
+            alerts.map((a: any) => (
+              <div key={a._id} className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#F5F7F3] text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-[#17231B] truncate">{a.productId?.name}</div>
+                  <div className="text-[#778078]">Target: {formatINR(a.targetPricePaise)} • Current: {formatINR(a.productId?.sellingPricePaise || 0)}</div>
                 </div>
+                <Badge tone={a.isTriggered ? 'lime' : 'amber'}>{a.isTriggered ? 'Price Dropped!' : 'Watching'}</Badge>
               </div>
-            </Card>
-          ))}
+            ))
+          )}
+        </Card>
+      )}
+
+      {tab === 'groups' && (
+        <div className="space-y-3">
+          {!groupCarts?.length ? (
+            <EmptyState
+              icon={<Users className="w-7 h-7" />}
+              title="No shared Group Carts yet"
+              description="Shop live with family or flatmates using a shared invite link and optional budget."
+              action={<Link to="/group-cart"><Button>Create Group Cart</Button></Link>}
+            />
+          ) : (
+            <div className="grid sm:grid-cols-2 gap-3.5">
+              {groupCarts.map((g: any) => (
+                <Card key={g._id} className="p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-extrabold text-sm text-[#123C2A] truncate">{g.name}</div>
+                    <div className="text-xs text-[#778078]">Code: <span className="font-mono font-bold">{g.inviteCode}</span> • {g.items?.length || 0} item(s)</div>
+                  </div>
+                  <Link to="/group-cart"><Button size="xs" variant="secondary">Open <ArrowRight className="w-3.5 h-3.5" /></Button></Link>
+                </Card>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

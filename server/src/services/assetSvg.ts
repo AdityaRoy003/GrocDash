@@ -97,24 +97,22 @@ export function generateProductSvg(slug: string, customLabel?: string): string {
   const id = lower.replace(/[^a-z0-9]/g, '').slice(0, 12) || 'gd';
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400" role="img" aria-label="${escapeXml(label)}">
   <defs>
     <linearGradient id="g-${id}" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="${bg1}"/>
       <stop offset="100%" stop-color="${bg2}"/>
     </linearGradient>
     <radialGradient id="s-${id}" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="${accent}" stop-opacity="0.14"/>
+      <stop offset="0%" stop-color="${accent}" stop-opacity="0.16"/>
       <stop offset="100%" stop-color="${accent}" stop-opacity="0"/>
     </radialGradient>
   </defs>
   <rect width="400" height="400" rx="36" fill="url(#g-${id})"/>
-  <circle cx="330" cy="70" r="68" fill="${accent}" fill-opacity="0.06"/>
-  <circle cx="70" cy="340" r="85" fill="${accent}" fill-opacity="0.05"/>
-  <ellipse cx="200" cy="278" rx="92" ry="22" fill="url(#s-${id})"/>
-  <rect x="116" y="88" width="168" height="168" rx="48" fill="#FFFFFF" fill-opacity="0.65"/>
-  <text x="200" y="206" text-anchor="middle" font-size="118" font-family="Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif">${emoji}</text>
-  <rect x="34" y="318" width="332" height="44" rx="22" fill="#FFFFFF" fill-opacity="0.88"/>
-  <text x="200" y="346" text-anchor="middle" font-family="Manrope, Inter, system-ui, sans-serif" font-size="17" font-weight="700" fill="#123C2A">${escapeXml(label)}</text>
+  <circle cx="332" cy="68" r="76" fill="${accent}" fill-opacity="0.06"/>
+  <circle cx="68" cy="336" r="92" fill="${accent}" fill-opacity="0.05"/>
+  <ellipse cx="200" cy="312" rx="108" ry="22" fill="url(#s-${id})"/>
+  <rect x="86" y="76" width="228" height="228" rx="64" fill="#FFFFFF" fill-opacity="0.72"/>
+  <text x="200" y="226" text-anchor="middle" font-size="146" font-family="Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif">${emoji}</text>
 </svg>`;
 }

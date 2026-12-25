@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2, Bell, Lock } from 'lucide-react';
-import { Badge, Button, Card, Input, StatusBanner } from '@grocdash/ui';
+import { Badge, Button, Card, Input, Select, StatusBanner } from '@grocdash/ui';
 import { api } from '../lib/api';
 
 export function StaffPanel({ onNotice }: { onNotice: (msg: string) => void }) {
@@ -33,26 +33,38 @@ export function StaffPanel({ onNotice }: { onNotice: (msg: string) => void }) {
             </div>
             <div className="flex items-center gap-2">
               <Badge tone={emp.role === 'STORE_MANAGER' ? 'lime' : 'neutral'}>{emp.role}</Badge>
-              <select
-                value={emp.shift}
-                onChange={async (e) => {
-                  await api.patch(`/store/employees/${emp._id}`, { shift: e.target.value });
-                  qc.invalidateQueries({ queryKey: ['store-employees'] });
-                }}
-                className="h-7 px-2 rounded-lg border border-[#123C2A]/15 bg-white text-[11px]"
-              >
-                <option value="Morning">Morning</option>
-                <option value="Afternoon">Afternoon</option>
-                <option value="Evening">Evening</option>
-                <option value="Night">Night</option>
-              </select>
+              <div className="w-32">
+                <Select
+                  value={emp.shift}
+                  align="right"
+                  onChange={async (shift) => {
+                    try {
+                      await api.patch(`/store/employees/${emp._id}`, { shift });
+                      qc.invalidateQueries({ queryKey: ['store-employees'] });
+                    } catch (err: any) {
+                      onNotice(err.message || 'Could not update shift');
+                    }
+                  }}
+                  options={[
+                    { value: 'Morning', label: 'Morning' },
+                    { value: 'Afternoon', label: 'Afternoon' },
+                    { value: 'Evening', label: 'Evening' },
+                    { value: 'Night', label: 'Night' },
+                  ]}
+                />
+              </div>
               {emp.role !== 'STORE_MANAGER' && (
                 <button
                   type="button"
+                  aria-label={`Remove ${emp.userId?.name || 'employee'}`}
                   onClick={async () => {
-                    await api.delete(`/store/employees/${emp._id}`);
-                    qc.invalidateQueries({ queryKey: ['store-employees'] });
-                    onNotice('Employee removed from store.');
+                    try {
+                      await api.delete(`/store/employees/${emp._id}`);
+                      qc.invalidateQueries({ queryKey: ['store-employees'] });
+                      onNotice('Employee removed from store.');
+                    } catch (err: any) {
+                      onNotice(err.message || 'Could not remove employee');
+                    }
                   }}
                   className="text-red-600 hover:text-red-800 cursor-pointer"
                 >
@@ -71,22 +83,26 @@ export function StaffPanel({ onNotice }: { onNotice: (msg: string) => void }) {
           <Input label="Email" type="email" required value={newEmp.email} onChange={(e) => setNewEmp({ ...newEmp, email: e.target.value })} />
           <Input label="Login Password" placeholder="Default: Staff@123" value={newEmp.password} onChange={(e) => setNewEmp({ ...newEmp, password: e.target.value })} />
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1.5">Role</label>
-              <select value={newEmp.role} onChange={(e) => setNewEmp({ ...newEmp, role: e.target.value })} className="w-full h-11 px-3 rounded-xl border border-[#123C2A]/15 text-sm bg-white">
-                <option value="STORE_STAFF">Store Staff</option>
-                <option value="STORE_MANAGER">Store Manager</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1.5">Shift</label>
-              <select value={newEmp.shift} onChange={(e) => setNewEmp({ ...newEmp, shift: e.target.value })} className="w-full h-11 px-3 rounded-xl border border-[#123C2A]/15 text-sm bg-white">
-                <option value="Morning">Morning</option>
-                <option value="Afternoon">Afternoon</option>
-                <option value="Evening">Evening</option>
-                <option value="Night">Night</option>
-              </select>
-            </div>
+            <Select
+              label="Role"
+              value={newEmp.role}
+              onChange={(val) => setNewEmp({ ...newEmp, role: val })}
+              options={[
+                { value: 'STORE_STAFF', label: 'Store Staff' },
+                { value: 'STORE_MANAGER', label: 'Store Manager' },
+              ]}
+            />
+            <Select
+              label="Shift"
+              value={newEmp.shift}
+              onChange={(val) => setNewEmp({ ...newEmp, shift: val })}
+              options={[
+                { value: 'Morning', label: 'Morning' },
+                { value: 'Afternoon', label: 'Afternoon' },
+                { value: 'Evening', label: 'Evening' },
+                { value: 'Night', label: 'Night' },
+              ]}
+            />
           </div>
           <Button type="submit" className="w-full">Add Staff Member</Button>
         </form>
@@ -111,11 +127,37 @@ export function NotificationsPanel() {
         <p className="text-xs text-[#778078] py-8 text-center">No notifications yet.</p>
       ) : (
         data.notifications.map((n: any) => (
-          <div key={n._id} className={`p-3 rounded-xl border text-xs ${n.isRead ? 'bg-white border-[#123C2A]/8' : 'bg-[#A8E64C]/20 border-[#123C2A]/20'}`}>
-            <div className="font-bold text-[#123C2A]">{n.title}</div>
+          <button
+            key={n._id}
+            type="button"
+            onClick={async () => {
+              if (n.isRead) return;
+              qc.setQueryData(['store-notifications'], (prev: any) => {
+                if (!prev) return prev;
+                const list = (prev.notifications || []).map((item: any) =>
+                  item._id === n._id ? { ...item, isRead: true } : item
+                );
+                return { ...prev, notifications: list, unreadCount: list.filter((item: any) => !item.isRead).length };
+              });
+              try {
+                await api.patch(`/store/notifications/${n._id}/read`);
+              } finally {
+                qc.invalidateQueries({ queryKey: ['store-notifications'] });
+              }
+            }}
+            className={`w-full text-left p-3 rounded-xl border text-xs transition-colors cursor-pointer ${
+              n.isRead ? 'bg-white border-[#123C2A]/8' : 'bg-[#A8E64C]/20 border-[#123C2A]/20 hover:bg-[#A8E64C]/30'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-bold text-[#123C2A] flex items-center gap-1.5">
+                {!n.isRead && <span className="h-2 w-2 rounded-full bg-[#399918] shrink-0" />}
+                {n.title}
+              </div>
+              <div className="text-[10px] text-[#778078] shrink-0">{new Date(n.createdAt).toLocaleString('en-IN')}</div>
+            </div>
             <div className="text-[#556058] mt-0.5">{n.message}</div>
-            <div className="text-[10px] text-[#778078] mt-1">{new Date(n.createdAt).toLocaleString('en-IN')}</div>
-          </div>
+          </button>
         ))
       )}
     </Card>

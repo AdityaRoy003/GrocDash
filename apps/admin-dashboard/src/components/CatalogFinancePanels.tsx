@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Send, Award, Trash2 } from 'lucide-react';
 import { getErrorMessage } from '@grocdash/api-client';
-import { Badge, Button, Card, ConfirmDialog, Input, Modal } from '@grocdash/ui';
+import { Badge, Button, Card, ConfirmDialog, Input, Modal, Select } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
 
@@ -112,18 +112,18 @@ export function ProductsAdminPanel({ onNotice }: { onNotice: (msg: string) => vo
           <Input label="Product Name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <Input label="Unit Label (e.g. 1 kg, 500 ml)" required value={form.unitLabel} onChange={(e) => setForm({ ...form, unitLabel: e.target.value })} />
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1.5">Category</label>
-              <select value={form.categoryId || categories?.[0]?._id || ''} onChange={(e) => setForm({ ...form, categoryId: e.target.value })} className="w-full h-11 px-3 rounded-xl border border-[#123C2A]/15 text-xs bg-white">
-                {(categories || []).map((c: any) => <option key={c._id} value={c._id}>{c.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1.5">Brand</label>
-              <select value={form.brandId || brands?.[0]?._id || ''} onChange={(e) => setForm({ ...form, brandId: e.target.value })} className="w-full h-11 px-3 rounded-xl border border-[#123C2A]/15 text-xs bg-white">
-                {(brands || []).map((b: any) => <option key={b._id} value={b._id}>{b.name}</option>)}
-              </select>
-            </div>
+            <Select
+              label="Category"
+              value={form.categoryId || categories?.[0]?._id || ''}
+              onChange={(val) => setForm({ ...form, categoryId: val })}
+              options={(categories || []).map((c: any) => ({ value: c._id, label: c.name }))}
+            />
+            <Select
+              label="Brand"
+              value={form.brandId || brands?.[0]?._id || ''}
+              onChange={(val) => setForm({ ...form, brandId: val })}
+              options={(brands || []).map((b: any) => ({ value: b._id, label: b.name }))}
+            />
             <Input label="MRP (₹)" type="number" required value={form.mrpRs} onChange={(e) => setForm({ ...form, mrpRs: e.target.value })} />
             <Input label="Selling Price (₹)" type="number" required value={form.sellRs} onChange={(e) => setForm({ ...form, sellRs: e.target.value })} />
           </div>
@@ -178,59 +178,106 @@ export function PaymentsPayoutsPanel({ onNotice }: { onNotice: (msg: string) => 
       </div>
 
       {sub === 'payments' && (
-        <Card className="p-5 overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="text-[#778078] border-b"><tr><th className="py-2">Order</th><th>Customer</th><th>Method</th><th>Provider</th><th>Amount</th><th>Status</th></tr></thead>
-            <tbody className="divide-y">
-              {(payments || []).map((p: any) => (
-                <tr key={p._id}>
-                  <td className="py-2.5 font-mono font-bold">{p.orderId?.orderNumber || '—'}</td>
-                  <td>{p.customerId?.name || '—'}</td>
-                  <td>{p.method}</td>
-                  <td>{p.provider}</td>
-                  <td className="font-bold">{formatINR(p.amountPaise)}</td>
-                  <td><Badge tone={p.status === 'CAPTURED' ? 'lime' : 'amber'}>{p.status}</Badge></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-      )}
-
-      {sub === 'payouts' && (
-        <Card className="p-5 overflow-x-auto">
-          {!payouts?.length ? <p className="text-xs text-[#778078] py-6 text-center">No rider payouts generated yet.</p> : (
-            <table className="w-full text-xs text-left">
-              <thead className="text-[#778078] border-b"><tr><th className="py-2">Ref ID</th><th>Rider</th><th>Order</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
+        <>
+          <div className="md:hidden space-y-2.5">
+            {(payments || []).map((p: any) => (
+              <Card key={p._id} className="p-4 text-xs flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-mono font-bold text-[#123C2A]">{p.orderId?.orderNumber || '—'}</div>
+                  <div className="text-[#778078] truncate">{p.customerId?.name || '—'} • {p.method}</div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-bold">{formatINR(p.amountPaise)}</div>
+                  <Badge tone={p.status === 'CAPTURED' ? 'lime' : 'amber'}>{p.status}</Badge>
+                </div>
+              </Card>
+            ))}
+          </div>
+          <Card className="hidden md:block p-5 overflow-x-auto">
+            <table className="w-full min-w-[580px] text-xs text-left">
+              <thead className="text-[#778078] border-b"><tr><th className="py-2">Order</th><th>Customer</th><th>Method</th><th>Provider</th><th>Amount</th><th>Status</th></tr></thead>
               <tbody className="divide-y">
-                {payouts.map((p: any) => (
+                {(payments || []).map((p: any) => (
                   <tr key={p._id}>
-                    <td className="py-2.5 font-mono font-bold">{p.referenceId}</td>
-                    <td>{p.riderId?.name || '—'}</td>
-                    <td>{p.orderId?.orderNumber || '—'}</td>
+                    <td className="py-2.5 font-mono font-bold">{p.orderId?.orderNumber || '—'}</td>
+                    <td>{p.customerId?.name || '—'}</td>
+                    <td>{p.method}</td>
+                    <td>{p.provider}</td>
                     <td className="font-bold">{formatINR(p.amountPaise)}</td>
-                    <td><Badge tone={p.status === 'COMPLETED' ? 'lime' : 'amber'}>{p.status}</Badge></td>
-                    <td>
-                      {p.status !== 'COMPLETED' && (
-                        <Button size="xs" variant="secondary" onClick={async () => {
-                          try {
-                            await api.patch(`/admin/rider-payouts/${p._id}`, { status: 'COMPLETED' });
-                            qc.invalidateQueries({ queryKey: ['admin-rider-payouts'] });
-                            onNotice('Rider payout marked completed!');
-                          } catch (err) {
-                            onNotice(getErrorMessage(err, 'Could not mark payout completed'));
-                          }
-                        }}>
-                          Mark Paid
-                        </Button>
-                      )}
-                    </td>
+                    <td><Badge tone={p.status === 'CAPTURED' ? 'lime' : 'amber'}>{p.status}</Badge></td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          )}
-        </Card>
+          </Card>
+        </>
+      )}
+
+      {sub === 'payouts' && (
+        <>
+          <div className="md:hidden space-y-2.5">
+            {!payouts?.length ? <Card className="p-6 text-center text-xs text-[#778078]">No rider payouts generated yet.</Card> : payouts.map((p: any) => (
+              <Card key={p._id} className="p-4 text-xs space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-mono font-bold text-[#123C2A]">{p.referenceId}</div>
+                    <div className="text-[#778078]">{p.riderId?.name || '—'} • {p.orderId?.orderNumber || '—'}</div>
+                  </div>
+                  <Badge tone={p.status === 'COMPLETED' ? 'lime' : 'amber'}>{p.status}</Badge>
+                </div>
+                <div className="flex items-center justify-between pt-1 border-t border-[#123C2A]/8">
+                  <span className="font-extrabold">{formatINR(p.amountPaise)}</span>
+                  {p.status !== 'COMPLETED' && (
+                    <Button size="xs" variant="secondary" onClick={async () => {
+                      try {
+                        await api.patch(`/admin/rider-payouts/${p._id}`, { status: 'COMPLETED' });
+                        qc.invalidateQueries({ queryKey: ['admin-rider-payouts'] });
+                        onNotice('Rider payout marked completed!');
+                      } catch (err) {
+                        onNotice(getErrorMessage(err, 'Could not mark payout completed'));
+                      }
+                    }}>
+                      Mark Paid
+                    </Button>
+                  )}
+                </div>
+              </Card>
+            ))}
+          </div>
+          <Card className="hidden md:block p-5 overflow-x-auto">
+            {!payouts?.length ? <p className="text-xs text-[#778078] py-6 text-center">No rider payouts generated yet.</p> : (
+              <table className="w-full min-w-[580px] text-xs text-left">
+                <thead className="text-[#778078] border-b"><tr><th className="py-2">Ref ID</th><th>Rider</th><th>Order</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody className="divide-y">
+                  {payouts.map((p: any) => (
+                    <tr key={p._id}>
+                      <td className="py-2.5 font-mono font-bold">{p.referenceId}</td>
+                      <td>{p.riderId?.name || '—'}</td>
+                      <td>{p.orderId?.orderNumber || '—'}</td>
+                      <td className="font-bold">{formatINR(p.amountPaise)}</td>
+                      <td><Badge tone={p.status === 'COMPLETED' ? 'lime' : 'amber'}>{p.status}</Badge></td>
+                      <td>
+                        {p.status !== 'COMPLETED' && (
+                          <Button size="xs" variant="secondary" onClick={async () => {
+                            try {
+                              await api.patch(`/admin/rider-payouts/${p._id}`, { status: 'COMPLETED' });
+                              qc.invalidateQueries({ queryKey: ['admin-rider-payouts'] });
+                              onNotice('Rider payout marked completed!');
+                            } catch (err) {
+                              onNotice(getErrorMessage(err, 'Could not mark payout completed'));
+                            }
+                          }}>
+                            Mark Paid
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Card>
+        </>
       )}
 
       {sub === 'refunds' && (
@@ -276,13 +323,15 @@ export function IncentivesAdminPanel({ onNotice }: { onNotice: (msg: string) => 
         <div className="grid grid-cols-3 gap-2">
           <Input label="Target Trips" type="number" value={form.targetDeliveries} onChange={(e) => setForm({ ...form, targetDeliveries: e.target.value })} />
           <Input label="Reward (₹)" type="number" value={form.rewardRs} onChange={(e) => setForm({ ...form, rewardRs: e.target.value })} />
-          <div>
-            <label className="block text-xs font-semibold mb-1.5">Period</label>
-            <select value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} className="w-full h-11 px-2 rounded-xl border border-[#123C2A]/15 text-xs bg-white">
-              <option value="DAILY">DAILY</option>
-              <option value="WEEKLY">WEEKLY</option>
-            </select>
-          </div>
+          <Select
+            label="Period"
+            value={form.period}
+            onChange={(val) => setForm({ ...form, period: val })}
+            options={[
+              { value: 'DAILY', label: 'DAILY' },
+              { value: 'WEEKLY', label: 'WEEKLY' },
+            ]}
+          />
         </div>
         <Button onClick={async () => {
           try {
@@ -332,14 +381,16 @@ export function BroadcastPanel({ onNotice }: { onNotice: (msg: string) => void }
   return (
     <Card className="p-6 max-w-xl space-y-4">
       <h3 className="font-extrabold text-[#123C2A] flex items-center gap-2"><Send className="w-4 h-4" /> Send Broadcast Notification</h3>
-      <div>
-        <label className="block text-xs font-semibold mb-1.5">Audience</label>
-        <select value={form.targetRole} onChange={(e) => setForm({ ...form, targetRole: e.target.value })} className="w-full h-11 px-3 rounded-xl border border-[#123C2A]/15 text-xs bg-white">
-          <option value="CUSTOMER">All Customers</option>
-          <option value="DELIVERY_PARTNER">All Delivery Partners</option>
-          <option value="STORE_MANAGER">All Store Managers</option>
-        </select>
-      </div>
+      <Select
+        label="Audience"
+        value={form.targetRole}
+        onChange={(val) => setForm({ ...form, targetRole: val })}
+        options={[
+          { value: 'CUSTOMER', label: 'All Customers' },
+          { value: 'DELIVERY_PARTNER', label: 'All Delivery Partners' },
+          { value: 'STORE_MANAGER', label: 'All Store Managers' },
+        ]}
+      />
       <Input label="Notification Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
       <textarea rows={3} placeholder="Write announcement..." value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} className="w-full p-3 rounded-xl border border-[#123C2A]/15 text-xs" />
       <Button

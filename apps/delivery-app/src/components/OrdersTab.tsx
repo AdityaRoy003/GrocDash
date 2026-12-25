@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Bike, MapPin, Phone, Navigation, AlertTriangle, CheckCircle2, Package } from 'lucide-react';
-import { Badge, Button, Card, Input, Modal } from '@grocdash/ui';
+import { Badge, Button, Card, Input, Modal, Select } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
-import { DeliveryProgress, RiderEmptyState } from './RiderPrimitives';
+import { CountdownRing, DeliveryProgress, RiderEmptyState, SlideToConfirm } from './RiderPrimitives';
 
 export function OrdersTab({
   offered,
@@ -71,7 +71,10 @@ export function OrdersTab({
                     <div className="font-extrabold text-sm text-[#123C2A]">{d.orderId?.orderNumber}</div>
                     <div className="text-[11px] text-[#778078]">{d.orderId?.items?.length || 1} item(s) • {d.distanceKm} km route</div>
                   </div>
-                  <Badge tone="amber">{formatINR(d.payoutPaise + (d.incentivePaise || 0))}</Badge>
+                  <div className="flex items-center gap-2">
+                    <Badge tone="amber">{formatINR(d.payoutPaise + (d.incentivePaise || 0))}</Badge>
+                    <CountdownRing seconds={45} createdAt={d.createdAt} />
+                  </div>
                 </div>
                 <div className="text-xs space-y-1 bg-[#F4F6F1] rounded-xl p-3">
                   <div><strong>Pickup:</strong> {d.storeId?.name}</div>
@@ -147,16 +150,12 @@ export function OrdersTab({
                     </div>
                   </div>
 
-                  {/* Step-by-step action button */}
+                  {/* Step-by-step slide-to-confirm action pills (prevents accidental pocket taps) */}
                   {d.status === 'ACCEPTED' && (
-                    <Button className="w-full" onClick={() => onArrivedStore(d._id)}>
-                      Stage 2: Arrived at Store
-                    </Button>
+                    <SlideToConfirm label="Slide: Arrived at Store" onConfirm={() => onArrivedStore(d._id)} />
                   )}
                   {d.status === 'ARRIVED_STORE' && (
-                    <Button className="w-full" variant="secondary" onClick={() => onPickup(d._id)}>
-                      Stage 3: Confirm Order Collected
-                    </Button>
+                    <SlideToConfirm label="Slide: Order Collected" tone="secondary" onConfirm={() => onPickup(d._id)} />
                   )}
                   {(d.status === 'PICKED_UP' || d.status === 'OUT_FOR_DELIVERY') && (
                     <div className="space-y-2 pt-1 border-t border-[#123C2A]/10">
@@ -210,18 +209,19 @@ export function OrdersTab({
 
       <Modal open={Boolean(excDelivery)} onClose={() => setExcDelivery(null)} title="Report Delivery Exception">
         <div className="space-y-3 text-xs">
-          <select
+          <Select
+            label="Exception Reason"
             value={excReason}
-            onChange={(e) => setExcReason(e.target.value)}
-            className="w-full h-10 px-3 rounded-xl border border-[#123C2A]/20 bg-white"
-          >
-            <option value="CUSTOMER_UNAVAILABLE">Customer Unavailable</option>
-            <option value="INCORRECT_ADDRESS">Incorrect Address</option>
-            <option value="STORE_UNAVAILABLE">Store Order Unavailable</option>
-            <option value="DAMAGED_PACKAGE">Damaged Package</option>
-            <option value="CUSTOMER_CANCELLED">Customer Cancelled</option>
-            <option value="DELIVERY_FAILURE">Delivery Failure</option>
-          </select>
+            onChange={(val) => setExcReason(val)}
+            options={[
+              { value: 'CUSTOMER_UNAVAILABLE', label: 'Customer Unavailable' },
+              { value: 'INCORRECT_ADDRESS', label: 'Incorrect Address' },
+              { value: 'STORE_UNAVAILABLE', label: 'Store Order Unavailable' },
+              { value: 'DAMAGED_PACKAGE', label: 'Damaged Package' },
+              { value: 'CUSTOMER_CANCELLED', label: 'Customer Cancelled' },
+              { value: 'DELIVERY_FAILURE', label: 'Delivery Failure' },
+            ]}
+          />
           <textarea
             rows={3}
             value={excNote}

@@ -688,7 +688,21 @@ router.patch(
   '/notifications/read-all',
   asyncHandler(async (req, res) => {
     await Notification.updateMany({ userId: req.user!.userId, isRead: false }, { isRead: true });
-    res.json({ success: true, data: { updated: true } });
+    res.json({ success: true, data: { updated: true, unreadCount: 0 } });
+  })
+);
+
+router.patch(
+  '/notifications/:id/read',
+  asyncHandler(async (req, res) => {
+    const updated = await Notification.findOneAndUpdate(
+      { _id: req.params.id, userId: req.user!.userId },
+      { $set: { isRead: true } },
+      { new: true }
+    );
+    if (!updated) throw new AppError('Notification not found', 404);
+    const unreadCount = await Notification.countDocuments({ userId: req.user!.userId, isRead: false });
+    res.json({ success: true, data: { _id: String(updated._id), isRead: true, unreadCount } });
   })
 );
 

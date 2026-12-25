@@ -172,7 +172,7 @@ export function CheckoutPage() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 pt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div className="w-full max-w-6xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
       <div className="lg:col-span-7 space-y-5">
         <h1 className="text-2xl font-extrabold text-[#18251C]">Checkout</h1>
 

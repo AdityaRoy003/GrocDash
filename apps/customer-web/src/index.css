@@ -15,12 +15,13 @@
   }
 }
 
-/* Prevent jarring iOS Safari auto-zoom on inputs < 16px */
-@media (max-width: 767px) {
-  input,
-  select,
-  textarea {
-    font-size: 16px !important;
+/* Prevent iOS Safari auto-zoom only on real iOS WebKit devices without inflating Android/desktop dropdowns */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 767px) {
+    input,
+    textarea {
+      font-size: 16px;
+    }
   }
 }
 

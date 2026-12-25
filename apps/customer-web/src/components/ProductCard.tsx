@@ -6,6 +6,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import type { RootState } from '../store';
 import { pushToast, setCart, triggerCartBounce } from '../store';
 import { api } from '../lib/api';
+import { addGuestItem, setGuestItemQty, toCartSummaryDTO } from '../lib/guestCart';
 
 export function ProductCard({ product }: { product: ProductDTO }) {
   const dispatch = useDispatch();
@@ -15,18 +16,36 @@ export function ProductCard({ product }: { product: ProductDTO }) {
   const cart = useSelector((s: RootState) => s.cart.summary);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [popTick, setPopTick] = useState(0);
 
-  const primaryVariant = product.variants?.[0];
-  const sku = primaryVariant?.sku || '';
+  const variants = product.variants?.length ? product.variants : [];
+  const activeVariant = variants[selectedIdx] || variants[0];
+  const sku = activeVariant?.sku || '';
+  const unitPricePaise = activeVariant?.sellingPricePaise ?? product.sellingPricePaise;
+  const mrpPaise = activeVariant?.mrpPaise ?? product.mrpPaise;
   const cartItem = cart?.items?.find((i) => i.productId === product._id && i.variantSku === sku);
   const qtyInCart = cartItem?.quantity || 0;
 
   async function handleAdd(e: React.MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
+    setPopTick((n) => n + 1);
+
     if (!user) {
-      dispatch(pushToast({ message: 'Please log in to add items to your cart', tone: 'info' }));
-      navigate(`/auth?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+      const next = addGuestItem({
+        productId: product._id,
+        variantSku: sku,
+        slug: product.slug,
+        name: product.name,
+        unitLabel: activeVariant?.label || product.unitLabel,
+        image: product.images?.[0] || '',
+        unitPricePaise,
+        mrpPaise,
+      });
+      dispatch(setCart(toCartSummaryDTO(next)));
+      dispatch(triggerCartBounce());
+      dispatch(pushToast({ message: `Added ${product.name} to basket`, tone: 'success' }));
       return;
     }
     setBusy(true);
@@ -50,6 +69,15 @@ export function ProductCard({ product }: { product: ProductDTO }) {
   async function handleQty(e: React.MouseEvent, nextQty: number) {
     e.preventDefault();
     e.stopPropagation();
+    if (!user) {
+      const next = setGuestItemQty(product._id, sku, Math.max(0, nextQty));
+      dispatch(setCart(toCartSummaryDTO(next)));
+      if (nextQty > qtyInCart) {
+        dispatch(triggerCartBounce());
+        setPopTick((n) => n + 1);
+      }
+      return;
+    }
     setBusy(true);
     try {
       const res = await api.patch<any>('/cart/items', {
@@ -58,7 +86,10 @@ export function ProductCard({ product }: { product: ProductDTO }) {
         quantity: Math.max(0, nextQty),
       });
       dispatch(setCart(res.data));
-      if (nextQty > qtyInCart) dispatch(triggerCartBounce());
+      if (nextQty > qtyInCart) {
+        dispatch(triggerCartBounce());
+        setPopTick((n) => n + 1);
+      }
     } catch (err: any) {
       dispatch(pushToast({ message: err.message || 'Could not update cart', tone: 'error' }));
     } finally {
@@ -115,13 +146,21 @@ export function ProductCard({ product }: { product: ProductDTO }) {
       </div>
 
       {/* Product image */}
-      <div className="aspect-square rounded-xl bg-[#F4F6F1] overflow-hidden mb-3">
+      <div className="aspect-square rounded-xl bg-[#F4F6F1] overflow-hidden mb-3 relative">
         <img
           src={product.images?.[0]}
           alt={product.name}
           loading="lazy"
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
         />
+        {popTick > 0 && (
+          <span
+            key={popTick}
+            className="pointer-events-none absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-[#123C2A] text-[#A8E64C] text-[10px] font-extrabold animate-bounce shadow-lg"
+          >
+            +1 ✓
+          </span>
+        )}
       </div>
 
       {/* Meta */}
@@ -133,14 +172,38 @@ export function ProductCard({ product }: { product: ProductDTO }) {
       </div>
 
       <h3 className="text-sm font-bold text-[#18251C] leading-snug line-clamp-2 min-h-[2.45rem]">{product.name}</h3>
-      <p className="text-xs text-[#778078] mt-0.5">{primaryVariant?.label || product.unitLabel}</p>
+
+      {/* Inline pack-size variant toggle */}
+      {variants.length > 1 ? (
+        <div
+          className="flex flex-wrap gap-1 mt-1"
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
+        >
+          {variants.slice(0, 3).map((v, idx) => (
+            <button
+              key={v.sku}
+              type="button"
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setSelectedIdx(idx); }}
+              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer ${
+                idx === selectedIdx
+                  ? 'bg-[#123C2A] text-[#A8E64C] border-[#123C2A]'
+                  : 'bg-[#F4F6F1] text-[#556058] border-[#123C2A]/10 hover:border-[#123C2A]/30'
+              }`}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-[#778078] mt-0.5">{activeVariant?.label || product.unitLabel}</p>
+      )}
 
       {/* Price + Add CTA */}
       <div className="mt-auto pt-3 flex items-center justify-between gap-2">
         <div>
-          <div className="text-sm font-extrabold text-[#123C2A]">{formatINR(product.sellingPricePaise)}</div>
-          {product.mrpPaise > product.sellingPricePaise && (
-            <div className="text-[11px] text-[#778078] line-through">{formatINR(product.mrpPaise)}</div>
+          <div className="text-sm font-extrabold text-[#123C2A]">{formatINR(unitPricePaise)}</div>
+          {mrpPaise > unitPricePaise && (
+            <div className="text-[11px] text-[#778078] line-through">{formatINR(mrpPaise)}</div>
           )}
         </div>
 
@@ -176,7 +239,7 @@ export function ProductCard({ product }: { product: ProductDTO }) {
             type="button"
             disabled={busy}
             onClick={handleAdd}
-            className="h-8 px-3.5 rounded-xl border-2 border-[#123C2A] bg-[#A8E64C]/25 hover:bg-[#123C2A] text-[#123C2A] hover:text-[#A8E64C] text-xs font-extrabold transition-colors cursor-pointer"
+            className="h-8 px-3.5 rounded-xl border-2 border-[#123C2A] bg-[#A8E64C]/25 hover:bg-[#123C2A] text-[#123C2A] hover:text-[#A8E64C] text-xs font-extrabold transition-colors active:scale-95 cursor-pointer"
           >
             ADD
           </button>

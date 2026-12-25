@@ -2,24 +2,34 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDispatch, useSelector } from 'react-redux';
-import { Package, RotateCcw, ArrowRight, FileText } from 'lucide-react';
-import { Button, Card, EmptyState, Modal, OrderStatusBadge, Skeleton } from '@grocdash/ui';
+import { Package, RotateCcw, ArrowRight, FileText, HelpCircle } from 'lucide-react';
+import { Button, Card, ConfirmDialog, EmptyState, Modal, OrderStatusBadge, Skeleton } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
 import { pushToast, setCart, type RootState } from '../store';
+import { OrderSupportModal } from '../components/OrderSupportModal';
 
 export function OrdersPage() {
   const user = useSelector((s: RootState) => s.auth.user);
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [filter, setFilter] = useState<'all' | 'active' | 'past'>('all');
+  const [filter, setFilter] = useState<'all' | 'active' | 'completed' | 'cancelled'>('all');
   const [invoiceOrder, setInvoiceOrder] = useState<any>(null);
+  const [cancelOrder, setCancelOrder] = useState<any>(null);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [supportTarget, setSupportTarget] = useState<{ order: any; itemKey?: string } | null>(null);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['orders', filter],
+  const { data: rawOrders, isLoading } = useQuery({
+    queryKey: ['orders', filter === 'active' ? 'active' : 'all'],
     enabled: Boolean(user),
-    queryFn: async () => (await api.get<any[]>(`/orders${filter !== 'all' ? `?status=${filter}` : ''}`)).data,
+    queryFn: async () => (await api.get<any[]>(`/orders${filter === 'active' ? '?status=active' : ''}`)).data,
+  });
+
+  const data = (rawOrders || []).filter((o: any) => {
+    if (filter === 'completed') return o.status === 'DELIVERED';
+    if (filter === 'cancelled') return ['CANCELLED', 'REFUNDED', 'PAYMENT_FAILED'].includes(o.status);
+    return true;
   });
 
   async function handleReorder(orderId: string) {
@@ -33,13 +43,17 @@ export function OrdersPage() {
     }
   }
 
-  async function handleCancel(orderId: string) {
+  async function handleCancel(orderId: string, reason?: string) {
+    setCancelBusy(true);
     try {
-      await api.post(`/orders/${orderId}/cancel`, { reason: 'Cancelled by customer' });
+      await api.post(`/orders/${orderId}/cancel`, { reason: reason || 'Cancelled by customer' });
       dispatch(pushToast({ message: 'Order cancelled', tone: 'info' }));
+      setCancelOrder(null);
       qc.invalidateQueries({ queryKey: ['orders'] });
     } catch (err: any) {
       dispatch(pushToast({ message: err.message, tone: 'error' }));
+    } finally {
+      setCancelBusy(false);
     }
   }
 
@@ -52,16 +66,16 @@ export function OrdersPage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 pt-6 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold text-[#18251C]">My Orders</h1>
-        <div className="flex gap-1.5 bg-white p-1 rounded-2xl border border-[#123C2A]/10">
-          {(['all', 'active', 'past'] as const).map((tab) => (
+    <div className="w-full max-w-5xl mx-auto px-3 sm:px-4 pt-4 sm:pt-6 space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h1 className="text-2xl font-extrabold text-[#17231B]">My Orders</h1>
+        <div className="flex flex-nowrap overflow-x-auto no-scrollbar gap-1.5 bg-white p-1 rounded-2xl border border-[#123C2A]/10">
+          {(['all', 'active', 'completed', 'cancelled'] as const).map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => setFilter(tab)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold capitalize cursor-pointer ${
+              className={`shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-bold capitalize cursor-pointer ${
                 filter === tab ? 'bg-[#123C2A] text-[#A8E64C]' : 'text-[#556058]'
               }`}
             >
@@ -102,10 +116,16 @@ export function OrdersPage() {
 
               <div className="flex gap-2 overflow-x-auto no-scrollbar py-1">
                 {order.items.slice(0, 6).map((item: any, idx: number) => (
-                  <div key={idx} className="flex items-center gap-2 bg-[#F4F6F1] rounded-xl px-2.5 py-1.5 shrink-0 text-xs">
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setSupportTarget({ order, itemKey: String(item.variantSku || item.productId || idx) })}
+                    title={`Get help with ${item.name}`}
+                    className="flex items-center gap-2 bg-[#F4F6F1] hover:bg-[#A8E64C]/25 rounded-xl px-2.5 py-1.5 shrink-0 text-xs transition-colors cursor-pointer"
+                  >
                     <img src={item.image} alt="" className="h-8 w-8 rounded-lg object-cover" />
                     <span className="font-semibold text-[#18251C] max-w-[140px] truncate">{item.quantity}× {item.name}</span>
-                  </div>
+                  </button>
                 ))}
               </div>
 
@@ -119,8 +139,11 @@ export function OrdersPage() {
                 <Button size="xs" variant="ghost" onClick={() => setInvoiceOrder(order)}>
                   <FileText className="w-3.5 h-3.5" /> Invoice
                 </Button>
+                <Button size="xs" variant="ghost" onClick={() => setSupportTarget({ order })}>
+                  <HelpCircle className="w-3.5 h-3.5" /> Support
+                </Button>
                 {['CREATED', 'PAYMENT_PENDING', 'PAYMENT_CONFIRMED', 'ACCEPTED'].includes(order.status) && (
-                  <Button size="xs" variant="ghost" className="text-red-600 ml-auto" onClick={() => handleCancel(order._id)}>
+                  <Button size="xs" variant="ghost" className="text-red-600 ml-auto" onClick={() => setCancelOrder(order)}>
                     Cancel Order
                   </Button>
                 )}
@@ -129,6 +152,24 @@ export function OrdersPage() {
           ))}
         </div>
       )}
+
+      <OrderSupportModal
+        order={supportTarget?.order || null}
+        initialItemKey={supportTarget?.itemKey}
+        onClose={() => setSupportTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(cancelOrder)}
+        onClose={() => setCancelOrder(null)}
+        title={`Cancel order ${cancelOrder?.orderNumber || ''}?`}
+        description="Eligible prepaid amounts are refunded automatically to your GrocDash Wallet."
+        confirmLabel="Cancel Order"
+        loading={cancelBusy}
+        reasonLabel="Reason (optional)"
+        reasonPlaceholder="e.g. Ordered by mistake / changed delivery plan"
+        onConfirm={(reason) => cancelOrder && handleCancel(cancelOrder._id, reason)}
+      />
 
       <Modal open={Boolean(invoiceOrder)} onClose={() => setInvoiceOrder(null)} title={`Tax Invoice — ${invoiceOrder?.orderNumber || ''}`}>
         {invoiceOrder && (

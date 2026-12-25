@@ -467,6 +467,178 @@ export function SplashLoader({ subtitle = 'Loading...' }: { subtitle?: string })
   );
 }
 
+/** High-visibility floating toast overlay so critical alerts are never missed while scrolled down. */
+export function FloatingToast({
+  message,
+  tone,
+  onClose,
+  autoDismissMs = 4500,
+}: {
+  message: string;
+  tone?: 'green' | 'amber' | 'red' | 'info';
+  onClose: () => void;
+  autoDismissMs?: number;
+}) {
+  React.useEffect(() => {
+    if (!message || autoDismissMs <= 0) return;
+    const t = setTimeout(onClose, autoDismissMs);
+    return () => clearTimeout(t);
+  }, [message, autoDismissMs, onClose]);
+
+  if (!message) return null;
+
+  const resolvedTone: 'green' | 'amber' | 'red' | 'info' =
+    tone ||
+    (/could not|error|fail|invalid|denied|paused|emergency|sos|cancel|reject|suspended|revoked/i.test(message)
+      ? 'red'
+      : /warn|expir|delay|low.?stock|exception|pending|attention/i.test(message)
+        ? 'amber'
+        : 'green');
+
+  const styles = {
+    green: 'bg-[#123C2A] text-white border-[#A8E64C]/50',
+    amber: 'bg-[#FFB84D] text-[#18251C] border-[#7a4a00]/25',
+    red: 'bg-red-600 text-white border-red-400/50',
+    info: 'bg-[#09251A] text-[#A8E64C] border-[#A8E64C]/35',
+  };
+
+  return (
+    <div
+      role={resolvedTone === 'red' ? 'alert' : 'status'}
+      aria-live={resolvedTone === 'red' ? 'assertive' : 'polite'}
+      className={cn(
+        'fixed top-[calc(0.85rem+env(safe-area-inset-top))] left-3 right-3 sm:left-auto sm:right-5 sm:max-w-md z-[80] rounded-2xl border shadow-2xl px-4 py-3.5 flex items-start gap-3 transition-all',
+        styles[resolvedTone]
+      )}
+    >
+      <span
+        className={cn(
+          'mt-0.5 h-2.5 w-2.5 rounded-full shrink-0 animate-pulse',
+          resolvedTone === 'green' ? 'bg-[#A8E64C]' : resolvedTone === 'amber' ? 'bg-[#18251C]' : 'bg-white'
+        )}
+        aria-hidden="true"
+      />
+      <p className="text-xs sm:text-[13px] font-bold leading-snug flex-1">{message}</p>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Dismiss alert"
+        className="h-6 w-6 rounded-lg hover:bg-black/15 flex items-center justify-center text-lg leading-none shrink-0 cursor-pointer"
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
+export function Select({
+  label,
+  value,
+  options,
+  placeholder = 'Select...',
+  onChange,
+  className,
+  align = 'left',
+}: {
+  label?: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  placeholder?: string;
+  onChange: (value: string) => void;
+  className?: string;
+  align?: 'left' | 'right';
+}) {
+  const [open, setOpen] = React.useState(false);
+  const ref = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const activeLabel = options.find((o) => o.value === value)?.label || placeholder;
+
+  return (
+    <div ref={ref} className={cn('relative w-full', className)}>
+      {label && <label className="block text-xs font-semibold text-[#18251C] mb-1.5">{label}</label>}
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={cn(
+          'w-full h-11 px-3.5 rounded-xl border bg-white text-xs sm:text-sm font-medium text-[#18251C] flex items-center justify-between gap-2 transition-colors cursor-pointer',
+          open ? 'ring-2 ring-[#A8E64C] border-[#123C2A]' : 'border-[#123C2A]/15 hover:border-[#123C2A]/35'
+        )}
+      >
+        <span className="truncate">{activeLabel}</span>
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className={cn('text-[#556058] shrink-0 transition-transform', open && 'rotate-180')}
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <ul
+          role="listbox"
+          className={cn(
+            'absolute top-full mt-1 z-40 bg-white rounded-2xl border border-[#123C2A]/12 shadow-xl py-1.5 max-h-60 overflow-y-auto min-w-full',
+            align === 'right' ? 'right-0' : 'left-0'
+          )}
+        >
+          {options.map((opt) => {
+            const active = opt.value === value;
+            return (
+              <li key={opt.value}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    'w-full px-3.5 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors',
+                    active ? 'bg-[#123C2A] text-[#A8E64C] font-bold' : 'text-[#18251C] hover:bg-[#F4F6F1] font-medium'
+                  )}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  {active && (
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function OrderStatusBadge({ status }: { status: string }) {
   const toneMap: Record<string, 'green' | 'lime' | 'amber' | 'red' | 'blue' | 'neutral'> = {
     DELIVERED: 'green',
