@@ -130,6 +130,36 @@ export function InventoryPanel({ onNotice }: { onNotice: (msg: string) => void }
           <Button size="xs" variant={onlyLow ? 'accent' : 'outline'} onClick={() => setOnlyLow((v) => !v)}>
             <AlertTriangle className="w-3.5 h-3.5" /> Low Stock
           </Button>
+          <Button
+            size="xs"
+            variant="secondary"
+            onClick={async () => {
+              try {
+                const lowRows = (invData?.items || []).filter((r: any) => r.availableQty <= (r.lowStockThreshold || 8));
+                if (!lowRows.length) return onNotice('All SKUs are healthy — no low-stock items to reorder.');
+                const supRes = await api.get<any[]>('/store/suppliers');
+                const supplier = supRes.data?.[0];
+                if (!supplier) return onNotice('Add a supplier in Suppliers & POs first to create a draft PO.');
+                await api.post('/store/purchase-orders', {
+                  supplierId: supplier._id,
+                  notes: 'Auto-drafted from Low Stock Alerts',
+                  items: lowRows.slice(0, 15).map((r: any) => ({
+                    productId: r.productId?._id || r.productId,
+                    variantSku: r.variantSku,
+                    productName: r.productId?.name || r.variantSku,
+                    orderedQty: Math.max(15, (r.lowStockThreshold || 8) * 3 - r.availableQty),
+                    unitCostPaise: Math.round((r.sellingPricePaise || 5000) * 0.78),
+                  })),
+                });
+                qc.invalidateQueries({ queryKey: ['store-pos'] });
+                onNotice(`Draft PO created for ${Math.min(15, lowRows.length)} low-stock SKU(s) with ${supplier.name}.`);
+              } catch (err) {
+                onNotice(getErrorMessage(err, 'Could not draft purchase order'));
+              }
+            }}
+          >
+            Draft PO
+          </Button>
           <Button size="xs" variant="outline" onClick={exportCsv}>
             <Download className="w-3.5 h-3.5" /> CSV
           </Button>

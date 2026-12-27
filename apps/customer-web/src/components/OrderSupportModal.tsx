@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDispatch } from 'react-redux';
-import { Package, CheckCircle2, ArrowRight } from 'lucide-react';
+import { Package, CheckCircle2, ArrowRight, Camera, X } from 'lucide-react';
 import { Button, Input, Modal, OrderStatusBadge, Select } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
@@ -38,6 +38,7 @@ export function OrderSupportModal({
   const [category, setCategory] = useState<string>('PRODUCT');
   const [subject, setSubject] = useState<string>('');
   const [message, setMessage] = useState<string>('');
+  const [attachments, setAttachments] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [createdTicket, setCreatedTicket] = useState<any>(null);
 
@@ -58,6 +59,7 @@ export function OrderSupportModal({
         : `Help with order ${order.orderNumber}`
     );
     setMessage('');
+    setAttachments([]);
     setCreatedTicket(null);
   }, [order, initialItemKey]);
 
@@ -94,6 +96,28 @@ export function OrderSupportModal({
     );
   }
 
+  function handlePhotoPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files || []).slice(0, 2 - attachments.length);
+    for (const file of files) {
+      if (!/^image\/(jpeg|jpg|png|webp)$/.test(file.type)) {
+        dispatch(pushToast({ message: 'Please attach JPEG, PNG, or WebP images only.', tone: 'error' }));
+        continue;
+      }
+      if (file.size > 400 * 1024) {
+        dispatch(pushToast({ message: `${file.name} is over 400 KB. Please choose a smaller photo.`, tone: 'error' }));
+        continue;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setAttachments((prev) => (prev.length < 2 ? [...prev, reader.result as string] : prev));
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+    e.target.value = '';
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!message.trim() || message.trim().length < 5) {
@@ -107,6 +131,7 @@ export function OrderSupportModal({
         category,
         subject: subject.trim() || `Support for ${order.orderNumber}`,
         message: message.trim(),
+        ...(attachments.length ? { attachments } : {}),
         ...(selectedItem
           ? {
               itemContext: {
@@ -264,6 +289,36 @@ export function OrderSupportModal({
               onChange={(e) => setMessage(e.target.value)}
               className="w-full p-3 rounded-xl border border-[#123C2A]/15 text-sm focus:outline-none focus:ring-2 focus:ring-[#A8E64C]"
             />
+          </div>
+
+          {/* Optional photo evidence upload (max 2 photos) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-[#18251C]">Attach Photos (optional, max 2)</label>
+              {attachments.length < 2 && (
+                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4F6F1] hover:bg-[#A8E64C]/25 text-[11px] font-bold text-[#123C2A] cursor-pointer">
+                  <Camera className="w-3.5 h-3.5" /> Add Photo
+                  <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={handlePhotoPick} />
+                </label>
+              )}
+            </div>
+            {attachments.length > 0 && (
+              <div className="flex gap-2">
+                {attachments.map((src, idx) => (
+                  <div key={idx} className="relative h-16 w-16 rounded-xl overflow-hidden border border-[#123C2A]/15">
+                    <img src={src} alt={`Attachment ${idx + 1}`} className="h-full w-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Remove photo"
+                      className="absolute top-0.5 right-0.5 h-5 w-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-1">

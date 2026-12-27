@@ -154,6 +154,15 @@ export const supportTicketSchema = z.object({
     })
     .optional(),
   message: z.string().trim().min(5).max(2000),
+  attachments: z
+    .array(
+      z
+        .string()
+        .max(600000, 'Image attachment is too large (max ~400 KB)')
+        .refine((s) => /^data:image\/(jpeg|jpg|png|webp);base64,/.test(s), 'Only JPEG, PNG, or WebP images allowed')
+    )
+    .max(2)
+    .optional(),
 });
 
 export const inventoryAdjustSchema = z.object({
@@ -177,4 +186,9 @@ export const deliveryLocationSchema = z.object({
 
 export const deliveryCompleteSchema = z.object({
   otp: z.string().length(4, 'Delivery OTP must be 4 digits'),
+  proofPhoto: z
+    .string()
+    .max(600000, 'Proof photo is too large (max ~400 KB)')
+    .refine((s) => /^data:image\/(jpeg|jpg|png|webp);base64,/.test(s), 'Only JPEG, PNG, or WebP images allowed')
+    .optional(),
 });

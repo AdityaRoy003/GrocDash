@@ -535,6 +535,7 @@ router.post(
       itemContext: req.body.itemContext || undefined,
       subject: req.body.subject,
       category: req.body.category,
+      attachments: Array.isArray(req.body.attachments) ? req.body.attachments.slice(0, 2) : [],
       priority: req.body.orderId ? 'HIGH' : 'MEDIUM',
       messages: [
         {

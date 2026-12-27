@@ -29,6 +29,9 @@ export function AIShoppingPage() {
   const [conversationId, setConversationId] = useState<string | undefined>();
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState<'hinglish' | 'hi' | 'en'>('hinglish');
+  const [voiceResult, setVoiceResult] = useState<any>(null);
+  const [voiceLoading, setVoiceLoading] = useState(false);
 
   // Budget mode state
   const [budgetRs, setBudgetRs] = useState('1500');
@@ -119,16 +122,37 @@ export function AIShoppingPage() {
     }
   }
 
+  async function parseVoiceTranscript(text: string) {
+    const clean = text.trim();
+    if (!clean) return;
+    setVoiceLoading(true);
+    try {
+      const res = await api.post<any>('/ai/voice-parse', { transcript: clean, language: voiceLang, storeId });
+      setVoiceResult(res.data);
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window && res.data?.reply) {
+        const u = new SpeechSynthesisUtterance(res.data.reply);
+        u.lang = voiceLang === 'hi' ? 'hi-IN' : 'en-IN';
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+      }
+    } catch (err: any) {
+      dispatch(pushToast({ message: err.message, tone: 'error' }));
+    } finally {
+      setVoiceLoading(false);
+    }
+  }
+
   function startVoiceInput() {
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRec) return dispatch(pushToast({ message: 'Voice input unavailable in this browser', tone: 'info' }));
+    if (!SpeechRec) return dispatch(pushToast({ message: 'Voice input unavailable in this browser — type your Hindi/Hinglish phrase instead.', tone: 'info' }));
     const rec = new SpeechRec();
-    rec.lang = 'en-IN';
+    rec.lang = voiceLang === 'hi' ? 'hi-IN' : 'en-IN';
     setListening(true);
     rec.onresult = (e: any) => {
       const transcript = e.results?.[0]?.[0]?.transcript || '';
       setInput(transcript);
       setListening(false);
+      if (transcript) parseVoiceTranscript(transcript);
     };
     rec.onerror = () => setListening(false);
     rec.onend = () => setListening(false);
@@ -184,7 +208,7 @@ export function AIShoppingPage() {
             ))}
           </div>
 
-          <Card className="p-5 space-y-4 min-h-[420px] flex flex-col">
+          <Card className="p-4 sm:p-5 space-y-4 min-h-[460px] flex flex-col">
             <div className="flex-1 space-y-4 overflow-y-auto max-h-[520px] pr-1">
               {messages.map((msg, i) => (
                 <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
@@ -249,25 +273,79 @@ export function AIShoppingPage() {
               {sending && <div className="text-xs font-semibold text-[#778078]">Checking live store inventory...</div>}
             </div>
 
+            {voiceResult && (
+              <div className="rounded-2xl bg-[#F4F6F1] border border-[#123C2A]/15 p-3 space-y-2 text-xs">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span className="font-bold text-[#123C2A]">{voiceResult.reply}</span>
+                  <button type="button" onClick={() => setVoiceResult(null)} className="text-[11px] text-[#778078] underline cursor-pointer">Dismiss</button>
+                </div>
+                {(voiceResult.parsedItems || []).some((x: any) => x.selected) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] text-[#556058]">
+                      {voiceResult.parsedItems.filter((x: any) => x.selected).map((x: any) => `${x.quantity}× ${x.selected.name}`).join(', ')}
+                    </span>
+                    <Button
+                      size="xs"
+                      onClick={() => {
+                        const approved = voiceResult.parsedItems
+                          .filter((x: any) => x.selected)
+                          .map((x: any) => ({ ...x.selected, quantity: x.quantity }));
+                        bulkAddToCart(approved);
+                        setVoiceResult(null);
+                      }}
+                    >
+                      Confirm & Add ({formatINR(voiceResult.totalEstimatedPaise || 0)})
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 sendChat();
               }}
-              className="flex gap-2 pt-3 border-t border-[#123C2A]/8"
+              className="space-y-2 pt-3 border-t border-[#123C2A]/8"
             >
-              <input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder="Ask GrocDash AI for a shopping list, meal idea, or budget basket..."
-                className="flex-1 h-11 px-4 rounded-2xl bg-[#F4F6F1] border border-[#123C2A]/10 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#A8E64C]"
-              />
-              <Button type="button" variant="outline" onClick={startVoiceInput} aria-label="Voice input">
-                {listening ? <MicOff className="w-4 h-4 text-red-500 animate-pulse" /> : <Mic className="w-4 h-4" />}
-              </Button>
-              <Button type="submit" loading={sending}>
-                <Send className="w-4 h-4" /> Send
-              </Button>
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <div className="flex items-center gap-1">
+                  {(['hinglish', 'hi', 'en'] as const).map((lng) => (
+                    <button
+                      key={lng}
+                      type="button"
+                      onClick={() => setVoiceLang(lng)}
+                      className={`px-2 py-0.5 rounded-full font-bold cursor-pointer ${
+                        voiceLang === lng ? 'bg-[#123C2A] text-[#A8E64C]' : 'bg-[#F4F6F1] text-[#556058]'
+                      }`}
+                    >
+                      {lng === 'hi' ? 'हिंदी' : lng === 'en' ? 'EN' : 'Hinglish'}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={voiceLoading}
+                  onClick={() => parseVoiceTranscript('Ek kilo aata, do litre doodh aur chini')}
+                  className="text-[#1f6a45] font-bold hover:underline cursor-pointer truncate"
+                >
+                  Try voice sample →
+                </button>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder={voiceLang === 'hi' ? 'बोलें या लिखें (जैसे: एक किलो आटा, दो लीटर दूध)...' : 'Ask AI or tap mic (e.g. "Ek kilo aata aur doodh")...'}
+                  className="flex-1 min-w-0 h-11 px-4 rounded-2xl bg-[#F4F6F1] border border-[#123C2A]/10 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#A8E64C]"
+                />
+                <Button type="button" variant="outline" onClick={startVoiceInput} aria-label="Voice input" className="shrink-0">
+                  {listening ? <MicOff className="w-4 h-4 text-red-500 animate-pulse" /> : <Mic className="w-4 h-4" />}
+                </Button>
+                <Button type="submit" loading={sending} className="shrink-0">
+                  <Send className="w-4 h-4" />
+                </Button>
+              </div>
             </form>
           </Card>
         </div>

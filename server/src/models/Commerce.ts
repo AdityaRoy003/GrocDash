@@ -95,6 +95,7 @@ export interface IOrder {
     couponDiscountPaise: number;
     deliveryFeePaise: number;
     platformFeePaise: number;
+    tipPaise?: number;
     taxPaise: number;
     grandTotalPaise: number;
     commissionPaise: number;
@@ -169,6 +170,7 @@ const OrderSchema = new Schema<IOrder>(
       couponDiscountPaise: { type: Number, default: 0 },
       deliveryFeePaise: { type: Number, default: 0 },
       platformFeePaise: { type: Number, default: 0 },
+      tipPaise: { type: Number, default: 0 },
       taxPaise: { type: Number, default: 0 },
       grandTotalPaise: { type: Number, required: true },
       commissionPaise: { type: Number, default: 0 },
@@ -265,6 +267,7 @@ export interface IDelivery {
   incentivePaise: number;
   pickupVerifiedAt?: Date;
   deliveredAt?: Date;
+  proofPhoto?: string;
   rejectedBy: Types.ObjectId[];
 }
 
@@ -280,6 +283,7 @@ const DeliverySchema = new Schema<IDelivery>(
     incentivePaise: { type: Number, default: 0 },
     pickupVerifiedAt: Date,
     deliveredAt: Date,
+    proofPhoto: String,
     rejectedBy: { type: [Schema.Types.ObjectId], default: [] },
   },
   { timestamps: true }

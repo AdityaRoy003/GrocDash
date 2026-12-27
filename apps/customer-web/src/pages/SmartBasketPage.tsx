@@ -2,17 +2,23 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useDispatch, useSelector } from 'react-redux';
-import { RefreshCw, ShoppingBag, CalendarClock, BellRing, Users, Sparkles, ArrowRight } from 'lucide-react';
+import { RefreshCw, ShoppingBag, CalendarClock, BellRing, Users, Sparkles, ArrowRight, Home } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Skeleton } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
 import { pushToast, setCart, type RootState } from '../store';
+import { HouseholdManagerSection, SubscriptionsSection } from '../components/HouseholdHub';
 
 export function SmartBasketPage() {
   const user = useSelector((s: RootState) => s.auth.user);
   const storeId = useSelector((s: RootState) => s.location.storeId);
   const dispatch = useDispatch();
-  const [tab, setTab] = useState<'basket' | 'alerts' | 'groups'>('basket');
+  const [tab, setTab] = useState<'essentials' | 'plans' | 'groups'>(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'groups') return 'groups';
+    if (t === 'subscriptions' || t === 'alerts' || t === 'plans') return 'plans';
+    return 'essentials';
+  });
 
   const { data, isLoading } = useQuery({
     queryKey: ['smart-basket', storeId],
@@ -22,7 +28,7 @@ export function SmartBasketPage() {
 
   const { data: alerts } = useQuery({
     queryKey: ['price-alerts'],
-    enabled: Boolean(user) && tab === 'alerts',
+    enabled: Boolean(user) && tab === 'plans',
     queryFn: async () => (await api.get<any[]>('/price-alerts')).data,
   });
 
@@ -99,85 +105,98 @@ export function SmartBasketPage() {
         </div>
       </div>
 
-      {/* Hub tabs */}
-      <div className="flex flex-nowrap overflow-x-auto no-scrollbar gap-2 pb-0.5">
+      {/* 3 focused hub tabs */}
+      <div className="grid grid-cols-3 gap-1.5 bg-white p-1 rounded-2xl border border-[#123C2A]/10">
         {[
-          { id: 'basket', label: `Smart Basket (${data?.length ?? 0})`, icon: RefreshCw },
-          { id: 'alerts', label: 'Price Alerts', icon: BellRing },
+          { id: 'essentials', label: 'Essentials', icon: RefreshCw },
+          { id: 'plans', label: 'Plans & Alerts', icon: CalendarClock },
           { id: 'groups', label: 'Group Carts', icon: Users },
         ].map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => setTab(item.id as any)}
-            className={`shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold cursor-pointer transition-colors ${
-              tab === item.id ? 'bg-[#123C2A] text-[#A8E64C]' : 'bg-white border border-[#123C2A]/12 text-[#556058]'
+            className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+              tab === item.id ? 'bg-[#123C2A] text-[#A8E64C]' : 'text-[#556058]'
             }`}
           >
-            <item.icon className="w-3.5 h-3.5" /> {item.label}
+            <item.icon className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{item.label}</span>
           </button>
         ))}
       </div>
 
-      {tab === 'basket' && (
-        isLoading ? (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-36" />)}
-          </div>
-        ) : !(data || []).length ? (
-          <EmptyState
-            icon={<RefreshCw className="w-7 h-7" />}
-            title="Place a couple of orders to unlock predictions"
-            description="Once you order milk, bread, eggs, or rice, Smart Basket learns your exact replenishment rhythm."
-            action={<Link to="/catalog"><Button>Browse Essentials</Button></Link>}
-          />
-        ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {(data || []).map((item: any) => (
-              <Card key={item.variantSku} className="p-3.5 flex gap-3">
-                <img src={item.image} alt="" className="h-20 w-20 rounded-2xl object-cover bg-[#F5F7F3] shrink-0" />
-                <div className="flex-1 min-w-0 flex flex-col">
-                  <div className="flex items-start justify-between gap-2">
-                    <Badge tone={item.isDueSoon ? 'amber' : 'neutral'}>
-                      {item.isDueSoon ? 'Due Soon' : `In ${item.dueInDays}d`}
-                    </Badge>
-                    <span className="text-[11px] font-bold text-[#778078]">Every {item.estimatedIntervalDays}d</span>
+      {tab === 'essentials' && (
+        <div className="space-y-6">
+          {isLoading ? (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-36" />)}
+            </div>
+          ) : !(data || []).length ? (
+            <EmptyState
+              icon={<RefreshCw className="w-7 h-7" />}
+              title="Place a couple of orders to unlock predictions"
+              description="Once you order milk, bread, eggs, or rice, Smart Basket learns your exact replenishment rhythm."
+              action={<Link to="/catalog"><Button>Browse Essentials</Button></Link>}
+            />
+          ) : (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {(data || []).map((item: any) => (
+                <Card key={item.variantSku} className="p-3.5 flex gap-3">
+                  <img src={item.image} alt="" className="h-20 w-20 rounded-2xl object-cover bg-[#F5F7F3] shrink-0" />
+                  <div className="flex-1 min-w-0 flex flex-col">
+                    <div className="flex items-start justify-between gap-2">
+                      <Badge tone={item.isDueSoon ? 'amber' : 'neutral'}>
+                        {item.isDueSoon ? 'Due Soon' : `In ${item.dueInDays}d`}
+                      </Badge>
+                      <span className="text-[11px] font-bold text-[#778078]">Every {item.estimatedIntervalDays}d</span>
+                    </div>
+                    <h3 className="text-sm font-bold text-[#17231B] mt-1.5 line-clamp-1">{item.name}</h3>
+                    <p className="text-[11px] text-[#778078] line-clamp-2">{item.reason}</p>
+                    <div className="mt-auto pt-2 flex items-center justify-between">
+                      <span className="text-sm font-extrabold text-[#123C2A]">{formatINR(item.sellingPricePaise)}</span>
+                      <Button size="xs" disabled={!item.inStock} onClick={() => addSingle(item)}>
+                        {item.inStock ? 'Add' : 'Out'}
+                      </Button>
+                    </div>
                   </div>
-                  <h3 className="text-sm font-bold text-[#17231B] mt-1.5 line-clamp-1">{item.name}</h3>
-                  <p className="text-[11px] text-[#778078] line-clamp-2">{item.reason}</p>
-                  <div className="mt-auto pt-2 flex items-center justify-between">
-                    <span className="text-sm font-extrabold text-[#123C2A]">{formatINR(item.sellingPricePaise)}</span>
-                    <Button size="xs" disabled={!item.inStock} onClick={() => addSingle(item)}>
-                      {item.inStock ? 'Add' : 'Out'}
-                    </Button>
-                  </div>
-                </div>
-              </Card>
-            ))}
+                </Card>
+              ))}
+            </div>
+          )}
+
+          <div className="pt-2 border-t border-[#123C2A]/10 space-y-3">
+            <h2 className="text-base font-extrabold text-[#123C2A] flex items-center gap-2">
+              <Home className="w-4 h-4" /> Household Pantry & Shopping Lists
+            </h2>
+            <HouseholdManagerSection />
           </div>
-        )
+        </div>
       )}
 
-      {tab === 'alerts' && (
-        <Card className="p-4 sm:p-5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="font-extrabold text-[#123C2A] text-sm">Active Price Drop Watchlist</h2>
-            <Link to="/catalog" className="text-xs font-bold text-[#123C2A] hover:underline">Add more →</Link>
-          </div>
-          {!alerts?.length ? (
-            <p className="text-xs text-[#778078] py-8 text-center">No price alerts yet. Open any product detail page to set a target price.</p>
-          ) : (
-            alerts.map((a: any) => (
-              <div key={a._id} className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#F5F7F3] text-xs">
-                <div className="min-w-0">
-                  <div className="font-bold text-[#17231B] truncate">{a.productId?.name}</div>
-                  <div className="text-[#778078]">Target: {formatINR(a.targetPricePaise)} • Current: {formatINR(a.productId?.sellingPricePaise || 0)}</div>
+      {tab === 'plans' && (
+        <div className="space-y-6">
+          <SubscriptionsSection />
+          <Card className="p-4 sm:p-5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-extrabold text-[#123C2A] text-sm">Active Price Drop Watchlist</h2>
+              <Link to="/catalog" className="text-xs font-bold text-[#123C2A] hover:underline">Add more →</Link>
+            </div>
+            {!alerts?.length ? (
+              <p className="text-xs text-[#778078] py-8 text-center">No price alerts yet. Open any product detail page to set a target price.</p>
+            ) : (
+              alerts.map((a: any) => (
+                <div key={a._id} className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#F5F7F3] text-xs">
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#17231B] truncate">{a.productId?.name}</div>
+                    <div className="text-[#778078]">Target: {formatINR(a.targetPricePaise)} • Current: {formatINR(a.productId?.sellingPricePaise || 0)}</div>
+                  </div>
+                  <Badge tone={a.isTriggered ? 'lime' : 'amber'}>{a.isTriggered ? 'Price Dropped!' : 'Watching'}</Badge>
                 </div>
-                <Badge tone={a.isTriggered ? 'lime' : 'amber'}>{a.isTriggered ? 'Price Dropped!' : 'Watching'}</Badge>
-              </div>
-            ))
-          )}
-        </Card>
+              ))
+            )}
+          </Card>
+        </div>
       )}
 
       {tab === 'groups' && (

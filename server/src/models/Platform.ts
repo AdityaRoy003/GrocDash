@@ -69,11 +69,20 @@ const GroupCartSchema = new Schema(
         variantSku: { type: String, required: true },
         addedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
         addedByName: { type: String, required: true },
+        assignedTo: { type: Schema.Types.ObjectId, ref: 'User' },
+        assignedToName: String,
         quantity: { type: Number, required: true, min: 1 },
         unitPricePaise: { type: Number, required: true },
         name: { type: String, required: true },
         image: { type: String, default: '' },
         unitLabel: { type: String, default: '' },
+      },
+    ],
+    activityLog: [
+      {
+        actorName: String,
+        action: String,
+        createdAt: { type: Date, default: Date.now },
       },
     ],
     orderId: { type: Schema.Types.ObjectId, ref: 'Order' },
@@ -148,6 +157,7 @@ const SupportTicketSchema = new Schema(
     },
     subject: { type: String, required: true },
     category: { type: String, enum: ['ORDER', 'PAYMENT', 'DELIVERY', 'REFUND', 'PRODUCT', 'ACCOUNT', 'OTHER'], default: 'OTHER' },
+    attachments: { type: [String], default: [] },
     status: { type: String, enum: ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'], default: 'OPEN', index: true },
     priority: { type: String, enum: ['LOW', 'MEDIUM', 'HIGH'], default: 'MEDIUM' },
     messages: [

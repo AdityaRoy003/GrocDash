@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bike, MapPin, Phone, Navigation, AlertTriangle, CheckCircle2, Package } from 'lucide-react';
+import { Bike, MapPin, Phone, Navigation, AlertTriangle, CheckCircle2, Package, Camera, X } from 'lucide-react';
 import { Badge, Button, Card, Input, Modal, Select } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { CountdownRing, DeliveryProgress, RiderEmptyState, SlideToConfirm } from './RiderPrimitives';
@@ -23,12 +23,13 @@ export function OrdersTab({
   onReject: (id: string) => Promise<void>;
   onArrivedStore: (id: string) => Promise<void>;
   onPickup: (id: string) => Promise<void>;
-  onComplete: (id: string, otp: string) => Promise<void>;
+  onComplete: (id: string, otp: string, proofPhoto?: string) => Promise<void>;
   onShareGps: (orderId: string) => void;
   onException: (deliveryId: string, reason: string, note: string) => Promise<void>;
 }) {
   const [section, setSection] = useState<'available' | 'active' | 'completed'>(active.length ? 'active' : 'available');
   const [otpMap, setOtpMap] = useState<Record<string, string>>({});
+  const [photoMap, setPhotoMap] = useState<Record<string, string>>({});
   const [excDelivery, setExcDelivery] = useState<any>(null);
   const [excReason, setExcReason] = useState('CUSTOMER_UNAVAILABLE');
   const [excNote, setExcNote] = useState('');
@@ -165,7 +166,44 @@ export function OrdersTab({
                         value={otp}
                         onChange={(e) => setOtpMap((m) => ({ ...m, [d._id]: e.target.value.replace(/\D/g, '') }))}
                       />
-                      <Button className="w-full" variant="secondary" onClick={() => onComplete(d._id, otp)}>
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F4F6F1] border border-[#123C2A]/12 font-bold text-[#123C2A] cursor-pointer">
+                          <Camera className="w-3.5 h-3.5" />
+                          {photoMap[d._id] ? 'Change handover photo' : 'Add handover photo (optional)'}
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            capture="environment"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file || file.size > 400 * 1024) return;
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                if (typeof reader.result === 'string') {
+                                  setPhotoMap((m) => ({ ...m, [d._id]: reader.result as string }));
+                                }
+                              };
+                              reader.readAsDataURL(file);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        {photoMap[d._id] && (
+                          <div className="relative h-10 w-10 rounded-lg overflow-hidden border border-[#123C2A]/15 shrink-0">
+                            <img src={photoMap[d._id]} alt="Handover proof" className="h-full w-full object-cover" />
+                            <button
+                              type="button"
+                              aria-label="Remove proof photo"
+                              onClick={() => setPhotoMap((m) => { const n = { ...m }; delete n[d._id]; return n; })}
+                              className="absolute top-0 right-0 h-4 w-4 bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                            >
+                              <X className="w-2.5 h-2.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <Button className="w-full" variant="secondary" onClick={() => onComplete(d._id, otp, photoMap[d._id])}>
                         <CheckCircle2 className="w-4 h-4" /> Verify OTP & Complete Delivery
                       </Button>
                     </div>

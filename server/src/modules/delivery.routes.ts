@@ -488,6 +488,7 @@ router.post(
 
     delivery.status = 'DELIVERED';
     delivery.deliveredAt = new Date();
+    if (req.body.proofPhoto) delivery.proofPhoto = req.body.proofPhoto;
     await delivery.save();
 
     if (order.paymentMethod === 'COD') {

@@ -27,7 +27,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { Button, Input, Modal, Select, StatusBanner, GrocDashLogo } from '@grocdash/ui';
-import { api } from '../lib/api';
+import { api, APP_URLS } from '../lib/api';
 import { PublicNav } from '../components/landing/PublicNav';
 
 const HeroScooterScene = React.lazy(() =>
@@ -525,7 +525,7 @@ export function LandingPage() {
             <Button size="lg" className="!rounded-full !px-7" onClick={() => setPartnerModal(true)}>
               Become a Store Partner <ArrowRight className="w-4 h-4" />
             </Button>
-            <a href={import.meta.env.VITE_STORE_DASHBOARD_URL || 'http://localhost:5174'} target="_blank" rel="noreferrer">
+            <a href={APP_URLS.store} target="_blank" rel="noreferrer">
               <Button size="lg" variant="outline" className="!rounded-full !px-6">
                 Store Partner Login →
               </Button>

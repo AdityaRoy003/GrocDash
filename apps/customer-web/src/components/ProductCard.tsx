@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Heart, Minus, Plus, Star, Box } from 'lucide-react';
+import { Heart, Minus, Plus } from 'lucide-react';
 import { formatINR, type ProductDTO } from '@grocdash/shared-types';
 import { useDispatch, useSelector } from 'react-redux';
 import type { RootState } from '../store';
@@ -118,17 +118,12 @@ export function ProductCard({ product }: { product: ProductDTO }) {
       to={`/products/${product.slug}`}
       className="group bg-white rounded-2xl border border-[#123C2A]/8 p-3 flex flex-col hover:shadow-[0_12px_28px_rgba(18,60,42,0.09)] hover:-translate-y-0.5 transition-all duration-200 relative"
     >
-      {/* Top badges */}
-      <div className="flex items-start justify-between absolute top-4 left-4 right-4 z-10 pointer-events-none">
-        <div className="flex flex-col gap-1">
+      {/* Single clean discount badge + subtle wishlist heart */}
+      <div className="flex items-start justify-between absolute top-3.5 left-3.5 right-3.5 z-10 pointer-events-none">
+        <div>
           {product.discountPercent > 0 && (
             <span className="bg-[#123C2A] text-[#A8E64C] text-[10px] font-extrabold px-2 py-0.5 rounded-full">
               {product.discountPercent}% OFF
-            </span>
-          )}
-          {product.has3DModel && (
-            <span className="bg-[#FFB84D] text-[#123C2A] text-[10px] font-extrabold px-2 py-0.5 rounded-full inline-flex items-center gap-0.5">
-              <Box className="w-2.5 h-2.5" /> 3D
             </span>
           )}
         </div>
@@ -163,39 +158,24 @@ export function ProductCard({ product }: { product: ProductDTO }) {
         )}
       </div>
 
-      {/* Meta */}
-      <div className="flex items-center justify-between text-[11px] text-[#778078] mb-1">
-        <span className="font-medium truncate">{product.brand?.name || 'GrocDash'}</span>
-        <span className="inline-flex items-center gap-0.5 font-semibold text-[#18251C]">
-          <Star className="w-3 h-3 fill-[#FFB84D] text-[#FFB84D]" /> {product.rating}
-        </span>
-      </div>
+      <h3 className="text-[13px] sm:text-sm font-bold text-[#18251C] leading-snug line-clamp-2 min-h-[2.3rem]">{product.name}</h3>
 
-      <h3 className="text-sm font-bold text-[#18251C] leading-snug line-clamp-2 min-h-[2.45rem]">{product.name}</h3>
-
-      {/* Inline pack-size variant toggle */}
+      {/* Single compact weight / pack-size control (tap to cycle if multiple sizes) */}
       {variants.length > 1 ? (
-        <div
-          className="flex flex-wrap gap-1 mt-1"
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setSelectedIdx((prev) => (prev + 1) % variants.length);
+          }}
+          title="Tap to switch pack size"
+          className="mt-1 w-fit px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#F4F6F1] text-[#123C2A] border border-[#123C2A]/12 hover:bg-[#A8E64C]/25 cursor-pointer"
         >
-          {variants.slice(0, 3).map((v, idx) => (
-            <button
-              key={v.sku}
-              type="button"
-              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setSelectedIdx(idx); }}
-              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer ${
-                idx === selectedIdx
-                  ? 'bg-[#123C2A] text-[#A8E64C] border-[#123C2A]'
-                  : 'bg-[#F4F6F1] text-[#556058] border-[#123C2A]/10 hover:border-[#123C2A]/30'
-              }`}
-            >
-              {v.label}
-            </button>
-          ))}
-        </div>
+          {activeVariant?.label} ▾
+        </button>
       ) : (
-        <p className="text-xs text-[#778078] mt-0.5">{activeVariant?.label || product.unitLabel}</p>
+        <p className="text-[11px] text-[#778078] mt-0.5">{activeVariant?.label || product.unitLabel}</p>
       )}
 
       {/* Price + Add CTA */}

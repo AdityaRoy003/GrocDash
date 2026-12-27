@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
+import { ArrowLeft } from 'lucide-react';
 import { GrocDashLogo, Button, Card, Input, StatusBanner } from '@grocdash/ui';
 import { api, isDemoMode } from '../lib/api';
 import { clearGuestCart, getGuestItems } from '../lib/guestCart';
@@ -108,7 +109,19 @@ export function AuthPage() {
   }
 
   return (
-    <div className="min-h-[82vh] flex items-center justify-center px-4 py-10">
+    <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-[#F4F6F1] relative">
+      <button
+        type="button"
+        onClick={() => {
+          const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+          if (idx > 0) navigate(-1);
+          else navigate('/shop');
+        }}
+        aria-label="Go back"
+        className="absolute top-4 left-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#123C2A]/12 text-xs font-bold text-[#123C2A] shadow-sm cursor-pointer"
+      >
+        <ArrowLeft className="w-3.5 h-3.5" /> Back
+      </button>
       <div className="w-full max-w-md space-y-4">
         <div className="text-center mb-2">
           <GrocDashLogo size="lg" subtitle="Groceries. Essentials. Delivered." className="mx-auto" />

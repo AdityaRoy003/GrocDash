@@ -58,23 +58,37 @@ export function OrderTrackingPage() {
 
   const currentIdx = Math.max(0, TIMELINE_STEPS.indexOf(order.status));
   const progress = order.status === 'DELIVERED' ? 1 : Math.max(0.08, currentIdx / (TIMELINE_STEPS.length - 1));
+  const activePin = liveCoords || order.deliveryPartner?.location || order.address?.location;
+  const osmEmbedUrl = activePin
+    ? `https://www.openstreetmap.org/export/embed.html?bbox=${activePin.lng - 0.015}%2C${activePin.lat - 0.012}%2C${activePin.lng + 0.015}%2C${activePin.lat + 0.012}&layer=mapnik&marker=${activePin.lat}%2C${activePin.lng}`
+    : null;
 
   return (
-    <div className="max-w-5xl mx-auto px-4 pt-6 space-y-5">
-      <Link to="/orders" className="inline-flex items-center gap-1.5 text-xs font-bold text-[#123C2A] hover:underline">
-        <ArrowLeft className="w-4 h-4" /> Back to orders
-      </Link>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 space-y-5">
-          <Card className="p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h1 className="text-xl font-extrabold text-[#123C2A]">{order.orderNumber}</h1>
-                <p className="text-xs text-[#778078]">{order.storeName}</p>
-              </div>
-              <OrderStatusBadge status={order.status} />
+    <div className="min-h-screen bg-[#F4F6F1] pb-10">
+      {/* Dedicated Distraction-Free Order Tracking Header */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#123C2A]/10">
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Link
+              to="/orders"
+              aria-label="Back to orders"
+              className="h-9 w-9 rounded-full bg-[#F4F6F1] hover:bg-[#123C2A] hover:text-[#A8E64C] text-[#123C2A] flex items-center justify-center shrink-0 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </Link>
+            <div className="min-w-0 leading-tight">
+              <div className="text-sm font-extrabold text-[#123C2A] truncate">{order.orderNumber}</div>
+              <div className="text-[11px] text-[#778078] truncate">{order.storeName}</div>
             </div>
+          </div>
+          <OrderStatusBadge status={order.status} />
+        </div>
+      </header>
+
+      <div className="max-w-5xl mx-auto px-3 sm:px-4 pt-4 space-y-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 space-y-5">
+          <Card className="p-4 sm:p-5 space-y-4">
 
             {order.status !== 'DELIVERED' && order.status !== 'CANCELLED' && (
               <div className="flex items-center justify-between p-4 rounded-2xl bg-[#123C2A] text-white">
@@ -127,11 +141,31 @@ export function OrderTrackingPage() {
                   />
                 </Suspense>
               )}
-              {(liveCoords || order.deliveryPartner?.location) && (
-                <div className="mt-2 text-[11px] text-[#556058] bg-[#F4F6F1] rounded-xl px-3 py-2 flex items-center gap-2">
-                  <MapPin className="w-3.5 h-3.5 text-[#123C2A]" />
-                  Live GPS coordinates: {(liveCoords || order.deliveryPartner.location).lat.toFixed(4)},{' '}
-                  {(liveCoords || order.deliveryPartner.location).lng.toFixed(4)}
+              {osmEmbedUrl && (
+                <div className="mt-3 rounded-2xl overflow-hidden border border-[#123C2A]/12 bg-white">
+                  <iframe
+                    title="Live delivery map"
+                    src={osmEmbedUrl}
+                    className="w-full h-48 border-0"
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                  />
+                  <div className="px-3 py-2 text-[11px] text-[#556058] bg-[#F4F6F1] flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <MapPin className="w-3.5 h-3.5 text-[#123C2A] shrink-0" />
+                      {liveCoords || order.deliveryPartner?.location
+                        ? `Live rider pin: ${activePin.lat.toFixed(4)}, ${activePin.lng.toFixed(4)}`
+                        : `Drop pin: ${order.address?.line1 || 'Customer location'}`}
+                    </span>
+                    <a
+                      href={`https://www.google.com/maps?q=${activePin.lat},${activePin.lng}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-bold text-[#123C2A] hover:underline shrink-0"
+                    >
+                      Maps →
+                    </a>
+                  </div>
                 </div>
               )}
             </div>
@@ -243,6 +277,7 @@ export function OrderTrackingPage() {
         initialItemKey={supportItemKey || undefined}
         onClose={() => setSupportItemKey(null)}
       />
+      </div>
     </div>
   );
 }

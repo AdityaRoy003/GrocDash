@@ -107,8 +107,8 @@ export function GroupCartPage() {
     try {
       const res = await api.post<any>(`/group-carts/${activeCart._id}/move-to-checkout`);
       dispatch(setCart(res.data));
-      dispatch(pushToast({ message: 'Moved shared cart to checkout!' }));
-      navigate('/checkout');
+      dispatch(pushToast({ message: 'Moved shared cart to basket!' }));
+      navigate('/cart');
     } catch (err: any) {
       dispatch(pushToast({ message: err.message, tone: 'error' }));
     }
@@ -130,7 +130,7 @@ export function GroupCartPage() {
   const isOwner = activeCart && String(activeCart.ownerId) === user.id;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 pt-6 space-y-6">
+    <div className="w-full max-w-6xl mx-auto px-3 sm:px-4 pt-4 pb-10 space-y-5 overflow-x-hidden">
       <div className="grid md:grid-cols-2 gap-4">
         <Card className="p-5 space-y-3">
           <h2 className="font-extrabold text-[#123C2A] flex items-center gap-2"><Plus className="w-4 h-4" /> Create a Shared Cart</h2>

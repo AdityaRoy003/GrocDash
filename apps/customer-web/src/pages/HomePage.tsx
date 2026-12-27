@@ -54,8 +54,26 @@ export function HomePage() {
 
   return (
     <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 pt-4 sm:pt-5 space-y-8 sm:space-y-10">
-      {/* Compact Realistic 3D Brand Hero */}
-      <section className="rounded-3xl bg-gradient-to-br from-[#09251A] via-[#123C2A] to-[#0c2e20] text-white overflow-hidden relative shadow-xl">
+      {/* Mobile: ultra-compact greeting strip so categories & products appear above the fold */}
+      <section className="sm:hidden rounded-2xl bg-[#123C2A] text-white px-4 py-3 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-xs font-extrabold truncate">
+            {user ? `Hi ${user.name.split(' ')[0]} 👋` : 'Fresh essentials delivered'}
+          </div>
+          <div className="text-[11px] text-[#A8E64C] font-semibold flex items-center gap-1 truncate">
+            <Clock className="w-3 h-3 shrink-0" />
+            {location.eta?.serviceable
+              ? `Est. ${location.eta.estimatedMinutesMin}–${location.eta.estimatedMinutesMax} mins • ${location.eta.storeName}`
+              : 'Live local store stock'}
+          </div>
+        </div>
+        <Link to="/ai-shopping" className="shrink-0 px-3 py-1.5 rounded-full bg-[#A8E64C] text-[#123C2A] text-[11px] font-extrabold inline-flex items-center gap-1">
+          <Sparkles className="w-3 h-3" /> AI
+        </Link>
+      </section>
+
+      {/* Desktop: Realistic 3D Brand Hero */}
+      <section className="hidden sm:block rounded-3xl bg-gradient-to-br from-[#09251A] via-[#123C2A] to-[#0c2e20] text-white overflow-hidden relative shadow-xl">
         <div className="absolute -top-20 -right-20 w-80 h-80 rounded-full bg-[#A8E64C]/12 blur-3xl pointer-events-none" />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-4 sm:gap-6 px-5 py-6 md:px-10 md:py-8 relative z-10">
@@ -151,31 +169,6 @@ export function HomePage() {
         )}
       </section>
 
-      {/* Innovation Feature Banner Cards */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Link to="/ai-shopping" className="rounded-3xl bg-gradient-to-br from-[#A8E64C] to-[#82c928] p-6 text-[#123C2A] hover:shadow-lg transition-shadow">
-          <Sparkles className="w-7 h-7 mb-3" />
-          <h3 className="text-lg font-extrabold">AI Budget Assistant</h3>
-          <p className="text-xs mt-1 text-[#123C2A]/80">
-            "Groceries for 4 people for a week under ₹2,000" — grounded in live store stock.
-          </p>
-        </Link>
-        <Link to="/smart-basket" className="rounded-3xl bg-gradient-to-br from-[#123C2A] to-[#1e5c41] p-6 text-white hover:shadow-lg transition-shadow">
-          <RefreshCw className="w-7 h-7 text-[#A8E64C] mb-3" />
-          <h3 className="text-lg font-extrabold">Smart Basket</h3>
-          <p className="text-xs mt-1 text-white/75">
-            Predicts when milk, bread, eggs & rice run low from your real order history.
-          </p>
-        </Link>
-        <Link to="/group-cart" className="rounded-3xl bg-gradient-to-br from-[#FFB84D] to-[#f29f24] p-6 text-[#18251C] hover:shadow-lg transition-shadow">
-          <Users className="w-7 h-7 mb-3" />
-          <h3 className="text-lg font-extrabold">Collaborative Group Cart</h3>
-          <p className="text-xs mt-1 text-[#18251C]/80">
-            Share a live invite code with family or flatmates. Syncs instantly over Socket.IO.
-          </p>
-        </Link>
-      </section>
-
       {/* Recently Purchased (if logged in) */}
       {data?.recentlyPurchased?.length > 0 && (
         <section>
@@ -193,7 +186,7 @@ export function HomePage() {
         </section>
       )}
 
-      {/* Bestsellers */}
+      {/* Bestsellers (shown BEFORE feature promo cards so shoppers browse immediately!) */}
       <section>
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -209,9 +202,28 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Interactive 3D Product Showcase (featured items only!) */}
+      {/* Innovation Feature Strip (placed cleanly below Bestsellers) */}
+      <section className="flex overflow-x-auto no-scrollbar gap-3 pb-1 md:grid md:grid-cols-3 md:gap-4 md:overflow-visible">
+        <Link to="/ai-shopping" className="shrink-0 w-[240px] md:w-auto rounded-3xl bg-gradient-to-br from-[#A8E64C] to-[#82c928] p-5 text-[#123C2A] hover:shadow-lg transition-shadow">
+          <Sparkles className="w-6 h-6 mb-2" />
+          <h3 className="text-base font-extrabold">AI Budget Assistant</h3>
+          <p className="text-xs mt-1 text-[#123C2A]/80">Weekly baskets under your budget from live stock.</p>
+        </Link>
+        <Link to="/smart-basket" className="shrink-0 w-[240px] md:w-auto rounded-3xl bg-gradient-to-br from-[#123C2A] to-[#1e5c41] p-5 text-white hover:shadow-lg transition-shadow">
+          <RefreshCw className="w-6 h-6 text-[#A8E64C] mb-2" />
+          <h3 className="text-base font-extrabold">Smart Basket</h3>
+          <p className="text-xs mt-1 text-white/75">Predicts refills from your real order history.</p>
+        </Link>
+        <Link to="/group-cart" className="shrink-0 w-[240px] md:w-auto rounded-3xl bg-gradient-to-br from-[#FFB84D] to-[#f29f24] p-5 text-[#18251C] hover:shadow-lg transition-shadow">
+          <Users className="w-6 h-6 mb-2" />
+          <h3 className="text-base font-extrabold">Group Cart</h3>
+          <p className="text-xs mt-1 text-[#18251C]/80">Shop together live with family or flatmates.</p>
+        </Link>
+      </section>
+
+      {/* Interactive 3D Product Showcase (desktop only — keeps mobile feed clean & fast!) */}
       {active3DItem && (
-        <section className="rounded-3xl bg-white border border-[#123C2A]/10 p-6 md:p-8 shadow-sm">
+        <section className="hidden md:block rounded-3xl bg-white border border-[#123C2A]/10 p-6 md:p-8 shadow-sm">
           <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
             <div>
               <Badge tone="amber" className="mb-1.5"><Box className="w-3 h-3" /> Interactive 3D Showcase</Badge>

@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { Upload, CheckCircle2, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Upload, CheckCircle2, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { Badge, Button, Card, Input, StatusBanner } from '@grocdash/ui';
-import { api } from '../lib/api';
+import { api, APP_URLS } from '../lib/api';
 import { PublicNav } from '../components/landing/PublicNav';
 
 export function ApplicationStatusPage() {
+  const navigate = useNavigate();
   const [params] = useSearchParams();
   const [applicantId, setApplicantId] = useState(params.get('id') || '');
   const [token, setToken] = useState(params.get('token') || '');
@@ -16,7 +17,7 @@ export function ApplicationStatusPage() {
   const [newPassword, setNewPassword] = useState('');
   const [settingPw, setSettingPw] = useState(false);
   const [justSetCreds, setJustSetCreds] = useState<{ email: string; password: string } | null>(null);
-  const deliveryAppUrl = import.meta.env.VITE_DELIVERY_APP_URL || 'http://localhost:5175';
+  const deliveryAppUrl = APP_URLS.delivery;
 
   async function lookup(idVal = applicantId, tokVal = token) {
     if (!idVal.trim() || !tokVal.trim()) return;
@@ -62,7 +63,14 @@ export function ApplicationStatusPage() {
   return (
     <div className="min-h-screen bg-[#F4F6F1] text-[#151B18] pb-16">
       <PublicNav forceSolid />
-      <div className="max-w-3xl mx-auto px-5 pt-28 space-y-6">
+      <div className="max-w-3xl mx-auto px-5 pt-24 space-y-6">
+        <button
+          type="button"
+          onClick={() => navigate('/delivery-partner')}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#123C2A]/12 hover:bg-[#123C2A] hover:text-[#A8E64C] text-xs font-bold text-[#123C2A] cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" /> Back
+        </button>
         <div className="space-y-1">
           <h1 className="text-3xl font-extrabold text-[#123C2A]">Application Status Tracker</h1>
           <p className="text-sm text-[#5d6860]">

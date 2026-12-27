@@ -456,13 +456,220 @@ export class ErrorBoundary extends React.Component<
   }
 }
 
-export function SplashLoader({ subtitle = 'Loading...' }: { subtitle?: string }) {
+const SPLASH_KEYFRAMES = `
+@keyframes gd-float-3d {
+  0%, 100% { transform: translateY(0px) rotateX(-14deg) rotateY(-24deg); }
+  25% { transform: translateY(-9px) rotateX(-10deg) rotateY(-10deg); }
+  50% { transform: translateY(-14px) rotateX(-16deg) rotateY(14deg); }
+  75% { transform: translateY(-7px) rotateX(-12deg) rotateY(2deg); }
+}
+@keyframes gd-shadow-pulse {
+  0%, 100% { transform: scale(1) rotateX(78deg); opacity: 0.28; }
+  50% { transform: scale(0.76) rotateX(78deg); opacity: 0.14; }
+}
+@keyframes gd-orbit-ring {
+  from { transform: rotateX(72deg) rotateZ(0deg); }
+  to { transform: rotateX(72deg) rotateZ(360deg); }
+}
+@keyframes gd-orbit-item {
+  from { transform: rotateZ(0deg) translateX(64px) rotateZ(0deg) rotateX(-72deg); }
+  to { transform: rotateZ(360deg) translateX(64px) rotateZ(-360deg) rotateX(-72deg); }
+}
+@keyframes gd-orbit-item-2 {
+  from { transform: rotateZ(120deg) translateX(64px) rotateZ(-120deg) rotateX(-72deg); }
+  to { transform: rotateZ(480deg) translateX(64px) rotateZ(-480deg) rotateX(-72deg); }
+}
+@keyframes gd-orbit-item-3 {
+  from { transform: rotateZ(240deg) translateX(64px) rotateZ(-240deg) rotateX(-72deg); }
+  to { transform: rotateZ(600deg) translateX(64px) rotateZ(-600deg) rotateX(-72deg); }
+}
+@keyframes gd-shimmer-bar {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
+}
+@keyframes gd-spin-burst {
+  0% { transform: translateY(-6px) rotateX(-14deg) rotateY(-24deg) scale(1); }
+  50% { transform: translateY(-20px) rotateX(-8deg) rotateY(190deg) scale(1.08); }
+  100% { transform: translateY(0px) rotateX(-14deg) rotateY(336deg) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gd-3d-bag, .gd-3d-shadow, .gd-orbit-dot, .gd-bar-runner, .gd-orbit-track {
+    animation: none !important;
+  }
+}
+`;
+
+export function SplashLoader({ subtitle = 'Groceries. Essentials. Delivered.' }: { subtitle?: string }) {
+  const [tilt, setTilt] = React.useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [bursting, setBursting] = React.useState(false);
+  const [hintIdx, setHintIdx] = React.useState(0);
+  const hints = React.useMemo(
+    () => [subtitle, 'Checking fresh store stock…', 'Preparing your experience…'],
+    [subtitle]
+  );
+
+  React.useEffect(() => {
+    const id = setInterval(() => setHintIdx((i) => (i + 1) % hints.length), 1800);
+    return () => clearInterval(id);
+  }, [hints.length]);
+
+  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
+    const ny = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
+    setTilt({ x: Math.round(-ny * 26), y: Math.round(nx * 30) });
+  }
+
+  function handleTapSpin() {
+    setBursting(false);
+    requestAnimationFrame(() => setBursting(true));
+    setTimeout(() => setBursting(false), 750);
+  }
+
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#F4F6F1] p-4" role="status" aria-live="polite">
-      <GrocDashLogo size="lg" subtitle={subtitle} />
-      <div className="h-1 w-32 rounded-full bg-[#123C2A]/10 overflow-hidden">
-        <div className="h-full w-1/2 rounded-full bg-[#123C2A] animate-pulse" />
+    <div
+      className="min-h-screen w-full flex flex-col items-center justify-center bg-[#F4F6F1] p-6 select-none overflow-hidden"
+      role="status"
+      aria-live="polite"
+      onPointerMove={handlePointerMove}
+      onPointerLeave={() => setTilt({ x: 0, y: 0 })}
+    >
+      <style>{SPLASH_KEYFRAMES}</style>
+
+      {/* Interactive 3D Stage */}
+      <button
+        type="button"
+        onClick={handleTapSpin}
+        aria-label="Spin GrocDash 3D delivery bag"
+        className="relative w-48 h-48 flex items-center justify-center cursor-pointer focus:outline-none mb-2"
+        style={{ perspective: '900px' }}
+      >
+        {/* Interactive user pointer tilt wrapper */}
+        <div
+          className="relative w-full h-full flex items-center justify-center transition-transform duration-200 ease-out"
+          style={{
+            transformStyle: 'preserve-3d',
+            transform: `rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)`,
+          }}
+        >
+          {/* Orbiting track + 3 floating grocery spheres */}
+          <div
+            className="gd-orbit-track absolute w-32 h-32 rounded-full border border-dashed border-[#123C2A]/20 pointer-events-none"
+            style={{
+              transformStyle: 'preserve-3d',
+              transform: 'rotateX(72deg)',
+              animation: 'gd-orbit-ring 7s linear infinite',
+            }}
+          />
+          <div
+            className="gd-orbit-dot absolute h-7 w-7 rounded-full bg-gradient-to-br from-[#ff7a59] to-[#e0482b] shadow-md flex items-center justify-center text-[11px] pointer-events-none"
+            style={{ animation: 'gd-orbit-item 3.6s linear infinite' }}
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-white/70 -mt-2 -ml-1.5" />
+          </div>
+          <div
+            className="gd-orbit-dot absolute h-6 w-6 rounded-lg bg-gradient-to-br from-[#FFFFFF] to-[#dce8d9] border border-[#123C2A]/15 shadow-md flex items-center justify-center pointer-events-none"
+            style={{ animation: 'gd-orbit-item-2 3.6s linear infinite' }}
+          >
+            <span className="h-2 w-2 rounded-sm bg-[#A8E64C]" />
+          </div>
+          <div
+            className="gd-orbit-dot absolute h-5 w-5 rounded-full bg-gradient-to-br from-[#FFB84D] to-[#e89116] shadow-md pointer-events-none"
+            style={{ animation: 'gd-orbit-item-3 3.6s linear infinite' }}
+          />
+
+          {/* 3D Extruded GrocDash Bag */}
+          <div
+            className="gd-3d-bag relative"
+            style={{
+              width: 74,
+              height: 76,
+              transformStyle: 'preserve-3d',
+              animation: bursting
+                ? 'gd-spin-burst 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards'
+                : 'gd-float-3d 3.4s ease-in-out infinite',
+            }}
+          >
+            {/* Arched Lime Handle */}
+            <div
+              className="absolute left-1/2 -translate-x-1/2 -top-6 w-11 h-7 rounded-t-full border-[6px] border-b-0 border-[#A8E64C]"
+              style={{
+                transform: 'translateX(-50%) translateZ(0px)',
+                filter: 'drop-shadow(0 2px 4px rgba(9,37,26,0.2))',
+              }}
+            />
+            {/* Front Face */}
+            <div
+              className="absolute inset-0 rounded-2xl bg-gradient-to-br from-[#1b573d] via-[#123C2A] to-[#09251A] border border-[#A8E64C]/35 flex flex-col items-center justify-center shadow-inner"
+              style={{ transform: 'translateZ(20px)' }}
+            >
+              <div className="h-10 w-10 rounded-xl bg-[#A8E64C] flex flex-col items-center justify-center shadow-md">
+                <div className="flex gap-2 mb-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#09251A]" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#09251A]" />
+                </div>
+                <div className="h-2 w-4 rounded-b-full border-b-[2.5px] border-[#09251A]" />
+              </div>
+            </div>
+            {/* Back Face */}
+            <div
+              className="absolute inset-0 rounded-2xl bg-gradient-to-br from-[#0e3122] to-[#071d14] border border-[#123C2A]/40"
+              style={{ transform: 'rotateY(180deg) translateZ(20px)' }}
+            />
+            {/* Right Face */}
+            <div
+              className="absolute top-0 h-full rounded-xl bg-gradient-to-b from-[#164b34] to-[#09251A] border-y border-[#A8E64C]/20"
+              style={{ width: 40, left: 17, transform: 'rotateY(90deg) translateZ(37px)' }}
+            />
+            {/* Left Face */}
+            <div
+              className="absolute top-0 h-full rounded-xl bg-gradient-to-b from-[#123C2A] to-[#071c13] border-y border-[#A8E64C]/15"
+              style={{ width: 40, left: 17, transform: 'rotateY(-90deg) translateZ(37px)' }}
+            />
+            {/* Top Rim Face */}
+            <div
+              className="absolute left-0 w-full rounded-xl bg-gradient-to-br from-[#A8E64C] to-[#87cc2d]"
+              style={{ height: 40, top: 18, transform: 'rotateX(90deg) translateZ(38px)' }}
+            />
+            {/* Bottom Face */}
+            <div
+              className="absolute left-0 w-full rounded-xl bg-[#071b13]"
+              style={{ height: 40, top: 18, transform: 'rotateX(-90deg) translateZ(38px)' }}
+            />
+          </div>
+
+          {/* Pulsing soft floor shadow */}
+          <div
+            className="gd-3d-shadow absolute bottom-6 w-24 h-24 rounded-full bg-[#09251A] pointer-events-none"
+            style={{
+              filter: 'blur(14px)',
+              animation: 'gd-shadow-pulse 3.4s ease-in-out infinite',
+            }}
+          />
+        </div>
+      </button>
+
+      {/* Brand Wordmark */}
+      <div className="text-center space-y-1">
+        <div className="text-2xl font-extrabold tracking-tight text-[#09251A]">
+          Groc<span className="text-[#4fb816]">Dash</span>
+        </div>
+        <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#778078] min-h-[16px]">
+          {hints[hintIdx]}
+        </p>
       </div>
+
+      {/* Smooth glowing progress bar */}
+      <div className="mt-4 h-1.5 w-44 rounded-full bg-[#123C2A]/12 overflow-hidden relative">
+        <div
+          className="gd-bar-runner h-full w-2/5 rounded-full bg-gradient-to-r from-[#123C2A] via-[#A8E64C] to-[#123C2A]"
+          style={{ animation: 'gd-shimmer-bar 1.35s ease-in-out infinite' }}
+        />
+      </div>
+
+      <span className="mt-2.5 text-[10px] font-semibold text-[#778078]/80">
+        Move cursor or tap the bag to spin
+      </span>
     </div>
   );
 }

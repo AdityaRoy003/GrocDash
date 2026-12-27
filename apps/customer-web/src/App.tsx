@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useState } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Provider, useDispatch } from 'react-redux';
 import { ErrorBoundary, SplashLoader } from '@grocdash/ui';
@@ -16,7 +16,6 @@ const ApplicationStatusPage = React.lazy(() => import('./pages/ApplicationStatus
 const CatalogPage = React.lazy(() => import('./pages/CatalogPage').then((m) => ({ default: m.CatalogPage })));
 const ProductDetailPage = React.lazy(() => import('./pages/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage })));
 const CartPage = React.lazy(() => import('./pages/CartPage').then((m) => ({ default: m.CartPage })));
-const CheckoutPage = React.lazy(() => import('./pages/CheckoutPage').then((m) => ({ default: m.CheckoutPage })));
 const OrdersPage = React.lazy(() => import('./pages/OrdersPage').then((m) => ({ default: m.OrdersPage })));
 const OrderTrackingPage = React.lazy(() => import('./pages/OrderTrackingPage').then((m) => ({ default: m.OrderTrackingPage })));
 const AIShoppingPage = React.lazy(() => import('./pages/AIShoppingPage').then((m) => ({ default: m.AIShoppingPage })));
@@ -117,7 +116,7 @@ export function App() {
                   <Route path="/catalog" element={<ShopLayout><CatalogPage /></ShopLayout>} />
                   <Route path="/products/:slug" element={<ShopLayout><ProductDetailPage /></ShopLayout>} />
                   <Route path="/cart" element={<ShopLayout><CartPage /></ShopLayout>} />
-                  <Route path="/checkout" element={<ShopLayout><CheckoutPage /></ShopLayout>} />
+                  <Route path="/checkout" element={<Navigate to="/cart" replace />} />
                   <Route path="/orders" element={<ShopLayout><OrdersPage /></ShopLayout>} />
                   <Route path="/orders/:id" element={<ShopLayout><OrderTrackingPage /></ShopLayout>} />
                   <Route path="/ai-shopping" element={<ShopLayout><AIShoppingPage /></ShopLayout>} />

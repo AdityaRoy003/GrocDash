@@ -1,14 +1,25 @@
-import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, FileText, ShieldCheck, Clock, Bike } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, CheckCircle2, FileText, ShieldCheck, Clock, Bike } from 'lucide-react';
 import { Button, Card } from '@grocdash/ui';
 import { PublicNav } from '../components/landing/PublicNav';
+import { APP_URLS } from '../lib/api';
 
 export function DeliveryPartnerInfoPage() {
+  const navigate = useNavigate();
   return (
     <div className="min-h-screen bg-[#F4F6F1] text-[#151B18]">
       <PublicNav forceSolid />
 
-      <section className="pt-32 pb-16 px-5 bg-[#09251A] text-white">
+      <section className="pt-28 pb-16 px-5 bg-[#09251A] text-white">
+        <div className="max-w-6xl mx-auto mb-6">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Back
+          </button>
+        </div>
         <div className="max-w-6xl mx-auto grid lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-8 space-y-5">
             <span className="inline-flex px-3 py-1 rounded-full bg-[#A8E64C] text-[#09251A] text-xs font-extrabold uppercase tracking-wider">
@@ -34,7 +45,7 @@ export function DeliveryPartnerInfoPage() {
                 </Button>
               </Link>
               <a
-                href={import.meta.env.VITE_DELIVERY_APP_URL || 'http://localhost:5175'}
+                href={APP_URLS.delivery}
                 target="_blank"
                 rel="noreferrer"
               >

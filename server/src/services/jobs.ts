@@ -1,6 +1,8 @@
 import { expireStaleReservations } from './inventory.service.js';
-import { OutboxEvent, Order } from '../models/index.js';
+import { OutboxEvent, Order, RecurringPlan } from '../models/index.js';
 import { emitToAdmin } from '../sockets/index.js';
+import { createNotification } from './notification.service.js';
+import { recordJobRun } from './observability.service.js';
 
 let timerHandles: NodeJS.Timeout[] = [];
 
@@ -20,10 +22,12 @@ export function startBackgroundJobs() {
   const expiryTimer = setInterval(async () => {
     try {
       const released = await expireStaleReservations();
+      recordJobRun('reservation_expiry', true);
       if (released > 0) {
         console.log(`[Jobs] Released ${released} expired inventory reservation(s)`);
       }
     } catch (err) {
+      recordJobRun('reservation_expiry', false, err);
       console.error('[Jobs] reservation expiry error:', err);
     }
   }, 60_000);
@@ -38,7 +42,9 @@ export function startBackgroundJobs() {
         evt.attempts += 1;
         await evt.save();
       }
+      recordJobRun('outbox_processor', true);
     } catch (err) {
+      recordJobRun('outbox_processor', false, err);
       console.error('[Jobs] outbox error:', err);
     }
   }, 15_000);
@@ -63,12 +69,43 @@ export function startBackgroundJobs() {
         activeDeliveries,
         pendingOrders,
       });
-    } catch {
-      // ignore if disconnected
+      recordJobRun('admin_metrics_tick', true);
+    } catch (err) {
+      recordJobRun('admin_metrics_tick', false, err);
     }
   }, 30_000);
 
-  timerHandles = [expiryTimer, outboxTimer, metricsTimer];
+  // 4. Upcoming subscription reminder check every 5 min (never auto-charges without authorization!)
+  const subTimer = setInterval(async () => {
+    try {
+      const now = new Date();
+      const soon = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+      const due = await RecurringPlan.find({
+        status: 'ACTIVE',
+        nextDeliveryDate: { $lte: soon, $gte: new Date(now.getTime() - 2 * 60 * 60 * 1000) },
+        $or: [{ lastNotifiedAt: null }, { lastNotifiedAt: { $lt: new Date(now.getTime() - 18 * 60 * 60 * 1000) } }],
+      }).limit(30);
+
+      for (const sub of due) {
+        const isoDay = sub.nextDeliveryDate.toISOString().slice(0, 10);
+        if (sub.skippedDates?.includes(isoDay)) continue;
+        await createNotification({
+          userId: String(sub.userId),
+          title: `Upcoming subscription: ${sub.name}`,
+          message: `Scheduled for ${sub.nextDeliveryDate.toLocaleDateString('en-IN')} (${sub.preferredWindow}). Review items, skip, or confirm payment.`,
+          type: 'SMART_BASKET',
+          link: '/smart-basket?tab=subscriptions',
+        });
+        sub.lastNotifiedAt = now;
+        await sub.save();
+      }
+      recordJobRun('subscription_reminders', true);
+    } catch (err) {
+      recordJobRun('subscription_reminders', false, err);
+    }
+  }, 300_000);
+
+  timerHandles = [expiryTimer, outboxTimer, metricsTimer, subTimer];
 }
 
 export function stopBackgroundJobs() {

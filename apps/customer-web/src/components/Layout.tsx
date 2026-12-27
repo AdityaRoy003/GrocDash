@@ -28,6 +28,7 @@ import {
   BellRing,
   Megaphone,
   Info,
+  ArrowLeft,
 } from 'lucide-react';
 import { GrocDashLogo, Button, Modal, Badge, Input } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
@@ -146,6 +147,9 @@ function SearchBarWithAutocomplete() {
   const [suggestions, setSuggestions] = useState<any>({ suggestions: [], trendingSearches: [], recentSearches: [] });
   const [listening, setListening] = useState(false);
   const [voiceLang, setVoiceLang] = useState<'en-IN' | 'hi-IN'>('en-IN');
+  const [localRecent, setLocalRecent] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('grocdash_recent_searches') || '[]'); } catch { return []; }
+  });
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -169,8 +173,19 @@ function SearchBarWithAutocomplete() {
   }, []);
 
   function submitSearch(q: string) {
+    const clean = q.trim();
+    if (clean) {
+      const next = [clean, ...localRecent.filter((r) => r.toLowerCase() !== clean.toLowerCase())].slice(0, 5);
+      setLocalRecent(next);
+      try { localStorage.setItem('grocdash_recent_searches', JSON.stringify(next)); } catch { /* ignore */ }
+    }
     setOpen(false);
-    navigate(`/catalog?q=${encodeURIComponent(q)}`);
+    navigate(`/catalog?q=${encodeURIComponent(clean)}`);
+  }
+
+  function clearRecentSearches() {
+    setLocalRecent([]);
+    try { localStorage.removeItem('grocdash_recent_searches'); } catch { /* ignore */ }
   }
 
   function startVoice() {
@@ -271,11 +286,21 @@ function SearchBarWithAutocomplete() {
             </div>
           ) : (
             <div className="space-y-3 p-1">
-              {suggestions.recentSearches?.length > 0 && (
+              {(() => {
+                const merged = Array.from(new Set([...localRecent, ...(suggestions.recentSearches || [])])).slice(0, 6);
+                if (!merged.length) return null;
+                return (
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider font-bold text-[#778078] mb-1.5">Recent</div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-[#778078]">Recent</span>
+                    {localRecent.length > 0 && (
+                      <button type="button" onClick={clearRecentSearches} className="text-[10px] font-bold text-[#123C2A] hover:underline cursor-pointer">
+                        Clear
+                      </button>
+                    )}
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {suggestions.recentSearches.map((t: string) => (
+                    {merged.map((t: string) => (
                       <button
                         key={t}
                         type="button"
@@ -287,7 +312,8 @@ function SearchBarWithAutocomplete() {
                     ))}
                   </div>
                 </div>
-              )}
+                );
+              })()}
               <div>
                 <div className="text-[10px] uppercase tracking-wider font-bold text-[#778078] mb-1.5">Trending searches</div>
                 <div className="flex flex-wrap gap-1.5">
@@ -549,6 +575,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const dispatch = useDispatch();
   const qc = useQueryClient();
   const routeLoc = useLocation();
+  const navigate = useNavigate();
   const user = useSelector((s: RootState) => s.auth.user);
   const location = useSelector((s: RootState) => s.location);
   const cart = useSelector((s: RootState) => s.cart.summary);
@@ -630,19 +657,53 @@ export function Layout({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const hideMobileSearch = ['/catalog', '/profile', '/orders', '/cart', '/checkout', '/auth', '/reset-password'].some((p) =>
+  const isCartPage = routeLoc.pathname.startsWith('/cart');
+  const isFocusPage =
+    isCartPage ||
+    routeLoc.pathname.startsWith('/auth') ||
+    routeLoc.pathname.startsWith('/reset-password') ||
+    routeLoc.pathname.startsWith('/products/') ||
+    routeLoc.pathname.startsWith('/orders');
+  const hideMobileSearch = ['/catalog', '/profile', '/orders', '/cart', '/checkout', '/auth', '/reset-password', '/group-cart', '/products/'].some((p) =>
     routeLoc.pathname.startsWith(p)
   );
+  const hideFloatingCart = isFocusPage || routeLoc.pathname.startsWith('/checkout');
+  const showFloatingCart = Boolean(cart && cart.itemCount > 0 && !hideFloatingCart);
+
+  // Show a crisp, consistent Back button on subpages that don't already render their own inline back link
+  const hasOwnBackButton =
+    isFocusPage ||
+    routeLoc.pathname.startsWith('/checkout') ||
+    (routeLoc.pathname === '/catalog' && new URLSearchParams(routeLoc.search).has('category'));
+  const showGlobalBack =
+    routeLoc.pathname !== '/' &&
+    routeLoc.pathname !== '/shop' &&
+    !hasOwnBackButton;
+
+  function handleSmartBack() {
+    const p = routeLoc.pathname;
+    if (p.startsWith('/group-cart')) return navigate('/smart-basket');
+    if (p.startsWith('/smart-basket') || p.startsWith('/ai-shopping') || p.startsWith('/profile') || p.startsWith('/catalog')) {
+      return navigate('/shop');
+    }
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0) {
+      navigate(-1);
+    } else {
+      navigate('/shop');
+    }
+  }
 
   const etaText = location.eta?.serviceable
     ? `${location.eta.estimatedMinutesMin}–${location.eta.estimatedMinutesMax} mins`
     : 'Set location';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F6F1]">
-      {/* Sticky Top Header */}
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#F4F6F1]">
+      {/* Sticky Top Header (hidden on distraction-free focus pages) */}
+      {!isFocusPage && (
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#123C2A]/8">
-        <div className="max-w-7xl mx-auto px-4 h-[70px] flex items-center gap-3 md:gap-5">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-[64px] sm:h-[70px] flex items-center gap-2 sm:gap-3 md:gap-5">
           <Link to="/shop" className="shrink-0">
             <GrocDashLogo size="md" subtitle="Delivered Fresh" />
           </Link>
@@ -671,13 +732,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
           {/* Right actions */}
           <div className="ml-auto flex items-center gap-2 shrink-0">
-            <Link
-              to="/ai-shopping"
-              className="hidden xl:inline-flex items-center gap-1.5 h-10 px-3.5 rounded-2xl bg-[#A8E64C]/30 hover:bg-[#A8E64C]/55 text-[#123C2A] text-xs font-extrabold transition-colors"
-            >
-              <Sparkles className="w-4 h-4" /> AI Shop
-            </Link>
-
             {user ? (
               <>
                 <button
@@ -728,12 +782,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
             {[
               { to: '/shop', label: 'Home', icon: Home, end: true },
               { to: '/catalog', label: 'Categories', icon: Grid },
-              { to: '/catalog?trending=true', label: 'Offers & Deals', icon: Tag },
-              { to: '/smart-basket', label: 'Smart Basket', icon: RefreshCw },
-              { to: '/ai-shopping', label: 'AI Shopping', icon: Sparkles },
-              { to: '/group-cart', label: 'Group Cart', icon: Users },
-              { to: '/orders', label: 'Orders', icon: Package },
-              { to: '/profile', label: 'Profile', icon: User },
+              { to: '/catalog?trending=true', label: 'Deals', icon: Tag },
+              { to: '/ai-shopping', label: 'AI Shop', icon: Sparkles },
+              { to: '/smart-basket', label: 'Smart', icon: RefreshCw },
             ].map((item) => (
               <NavLink
                 key={item.to}
@@ -773,11 +824,28 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </>
         )}
       </header>
+      )}
 
       {/* Main Content */}
-      <main className={`flex-1 md:pb-8 overflow-x-hidden ${cart?.itemCount ? 'pb-36' : 'pb-24'}`}>{children}</main>
+      <main className={`flex-1 overflow-x-hidden ${isFocusPage ? 'pb-0' : `md:pb-8 ${showFloatingCart ? 'pb-36' : 'pb-24'}`}`}>
+        {showGlobalBack && (
+          <div className="max-w-7xl mx-auto px-3 sm:px-4 pt-3 pb-0">
+            <button
+              type="button"
+              onClick={handleSmartBack}
+              aria-label="Go back"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#123C2A]/12 hover:bg-[#123C2A] hover:text-[#A8E64C] text-xs font-bold text-[#123C2A] shadow-sm transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back
+            </button>
+          </div>
+        )}
+        {children}
+      </main>
 
-      {/* Footer */}
+      {/* Footer (hidden on distraction-free focus pages) */}
+      {!isFocusPage && (
       <footer className="hidden md:block bg-[#123C2A] text-white/80 mt-10">
         <div className="max-w-7xl mx-auto px-4 py-10 grid grid-cols-1 md:grid-cols-4 gap-8 text-sm">
           <div>
@@ -813,9 +881,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
           © {new Date().getFullYear()} GrocDash India. Built for real hyperlocal commerce.
         </div>
       </footer>
+      )}
 
-      {/* Floating Mobile View Cart Bar */}
-      {cart && cart.itemCount > 0 && (
+      {/* Floating Mobile View Cart Bar (hidden on /cart, /checkout, /auth, /reset-password) */}
+      {showFloatingCart && cart && (
         <div className="md:hidden fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-3 right-3 z-40">
           <Link
             to="/cart"
@@ -835,7 +904,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Mobile Bottom Nav */}
+      {/* Mobile Bottom Nav (hidden on distraction-free focus pages) */}
+      {!isFocusPage && (
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-[#123C2A]/10 pb-safe">
         <div className="h-16 grid grid-cols-5 items-center px-1">
           {[
@@ -861,6 +931,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           ))}
         </div>
       </nav>
+      )}
 
       <LocationModal />
       <NotificationSheet

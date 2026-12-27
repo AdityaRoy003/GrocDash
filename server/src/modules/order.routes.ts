@@ -144,9 +144,11 @@ router.post(
         ? 0
         : resolved.pricingConfig.deliveryFeePaise;
     const platformFeePaise = resolved.pricingConfig.platformFeePaise;
+    const rawTip = Number(req.body?.tipPaise || 0);
+    const tipPaise = Number.isFinite(rawTip) && rawTip > 0 ? Math.min(50000, Math.round(rawTip)) : 0;
     const grandTotalPaise = Math.max(
       0,
-      cartSummary.subtotalPaise - couponDiscountPaise + deliveryFeePaise + platformFeePaise + cartSummary.taxPaise
+      cartSummary.subtotalPaise - couponDiscountPaise + deliveryFeePaise + platformFeePaise + tipPaise + cartSummary.taxPaise
     );
     const commissionPercent = resolved.store.commissionPercent ?? platformConfig?.defaultCommissionPercent ?? 8;
     const commissionPaise = Math.round((cartSummary.subtotalPaise * commissionPercent) / 100);
@@ -243,6 +245,7 @@ router.post(
               couponDiscountPaise,
               deliveryFeePaise,
               platformFeePaise,
+              tipPaise,
               taxPaise: cartSummary.taxPaise,
               grandTotalPaise,
               commissionPaise,

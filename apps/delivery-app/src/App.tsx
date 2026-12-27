@@ -317,12 +317,21 @@ function RiderShell({ onLogout }: { onLogout: () => void }) {
               </Card>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
-              <PerformanceCard label={t.todaysEarnings} value={formatINR(dash?.todayEarningsPaise ?? 0)} icon={<Wallet className="w-4 h-4" />} highlight />
-              <PerformanceCard label={t.completed} value={dash?.todayCompletedCount ?? 0} sub={`Total: ${dash?.totalDeliveries ?? 0}`} icon={<CheckCircle2 className="w-4 h-4" />} />
-              <PerformanceCard label={t.rating} value={`★ ${dash?.rating ?? 4.8}`} icon={<Star className="w-4 h-4 text-[#FFB84D]" />} />
-              <PerformanceCard label={t.active} value={dash?.activeDeliveries?.length ?? 0} sub={`Offers: ${dash?.offeredCount ?? 0}`} icon={<TrendingUp className="w-4 h-4" />} />
-            </div>
+            {!activeDelivery ? (
+              <div className="grid grid-cols-2 gap-3">
+                <PerformanceCard label={t.todaysEarnings} value={formatINR(dash?.todayEarningsPaise ?? 0)} icon={<Wallet className="w-4 h-4" />} highlight />
+                <PerformanceCard label={t.completed} value={dash?.todayCompletedCount ?? 0} sub={`Total: ${dash?.totalDeliveries ?? 0}`} icon={<CheckCircle2 className="w-4 h-4" />} />
+                <PerformanceCard label={t.rating} value={`★ ${dash?.rating ?? 4.8}`} icon={<Star className="w-4 h-4 text-[#FFB84D]" />} />
+                <PerformanceCard label={t.active} value={dash?.activeDeliveries?.length ?? 0} sub={`Offers: ${dash?.offeredCount ?? 0}`} icon={<TrendingUp className="w-4 h-4" />} />
+              </div>
+            ) : (
+              <div className="px-3.5 py-2.5 rounded-2xl bg-[#123C2A] text-white flex items-center justify-between gap-2 text-xs">
+                <span className="font-extrabold text-[#A8E64C]">Active Delivery Focus Mode</span>
+                <button type="button" onClick={() => setTab('orders')} className="underline font-bold cursor-pointer">
+                  Open Order →
+                </button>
+              </div>
+            )}
 
             <DeliveryMap
               riderLocation={profile?.riderProfile?.currentLocation}
@@ -362,8 +371,8 @@ function RiderShell({ onLogout }: { onLogout: () => void }) {
               <OnlineStatusToggle status={availability} onChange={setAvailability} />
             </Card>
 
-            {/* Demand Heatmap from real aggregated Order pincodes */}
-            {(dash?.demandHeatmap || []).length > 0 && (
+            {/* Demand Heatmap (hidden during active delivery so map stays uncluttered) */}
+            {!activeDelivery && (dash?.demandHeatmap || []).length > 0 && (
               <Card className="p-4 space-y-2">
                 <div className="text-xs font-extrabold text-[#123C2A] flex items-center gap-1.5">
                   <Flame className="w-4 h-4 text-[#FFB84D]" /> High-Demand Zones (Real Orders)
@@ -424,9 +433,12 @@ function RiderShell({ onLogout }: { onLogout: () => void }) {
                 setToast({ tone: 'red', text: err.message });
               }
             }}
-            onComplete={async (id, otp) => {
+            onComplete={async (id, otp, proofPhoto) => {
               try {
-                const res = await api.post<any>(`/delivery/assignments/${id}/complete`, { otp });
+                const res = await api.post<any>(`/delivery/assignments/${id}/complete`, {
+                  otp,
+                  ...(proofPhoto ? { proofPhoto } : {}),
+                });
                 setToast({ tone: 'green', text: `Delivered! Earned ${formatINR(res.data.earnedPaise)}.` });
                 refreshAll();
               } catch (err: any) {

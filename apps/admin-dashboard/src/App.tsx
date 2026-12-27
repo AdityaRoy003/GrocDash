@@ -36,6 +36,11 @@ import {
   TrendingUp,
   TrendingDown,
   CheckCheck,
+  Globe,
+  FlaskConical,
+  Activity,
+  Leaf,
+  MessageSquare,
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, BarChart, Bar } from 'recharts';
 import { getErrorMessage } from '@grocdash/api-client';
@@ -59,6 +64,12 @@ const AIInsightsPanel = React.lazy(() => import('./components/EnterprisePanels')
 const FinanceSummaryPanel = React.lazy(() => import('./components/EnterprisePanels').then((m) => ({ default: m.FinanceSummaryPanel })));
 const RolesPermissionsPanel = React.lazy(() => import('./components/EnterprisePanels').then((m) => ({ default: m.RolesPermissionsPanel })));
 const SecurityCenterPanel = React.lazy(() => import('./components/EnterprisePanels').then((m) => ({ default: m.SecurityCenterPanel })));
+const AICopilotPanel = React.lazy(() => import('./components/EcosystemAdminPanels').then((m) => ({ default: m.AICopilotPanel })));
+const MultiCityPanel = React.lazy(() => import('./components/EcosystemAdminPanels').then((m) => ({ default: m.MultiCityPanel })));
+const UnitEconomicsPanel = React.lazy(() => import('./components/EcosystemAdminPanels').then((m) => ({ default: m.UnitEconomicsPanel })));
+const ExperimentsPanel = React.lazy(() => import('./components/EcosystemAdminPanels').then((m) => ({ default: m.ExperimentsPanel })));
+const PlatformHealthPanel = React.lazy(() => import('./components/EcosystemAdminPanels').then((m) => ({ default: m.PlatformHealthPanel })));
+const EcoAndQualityPanel = React.lazy(() => import('./components/EcosystemAdminPanels').then((m) => ({ default: m.EcoAndQualityPanel })));
 
 const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 20_000, retry: 1 } } });
 
@@ -106,19 +117,25 @@ type AdminTab =
   | 'overview'
   | 'liveops'
   | 'insights'
+  | 'copilot'
   | 'orders'
   | 'products'
   | 'coupons'
+  | 'experiments'
   | 'stores'
+  | 'cities'
   | 'users'
   | 'recruitment'
   | 'incentives'
   | 'zones'
+  | 'quality'
   | 'lowstock'
   | 'payments'
   | 'finance'
+  | 'economics'
   | 'broadcasts'
   | 'tickets'
+  | 'health'
   | 'audit'
   | 'roles'
   | 'security'
@@ -131,6 +148,7 @@ const NAV_GROUPS: Array<{ title: string; items: Array<{ id: AdminTab; label: str
       { id: 'overview', label: 'Overview & KPIs', icon: LayoutDashboard },
       { id: 'liveops', label: 'Live Operations', icon: Radio },
       { id: 'insights', label: 'AI Business Insights', icon: Sparkles },
+      { id: 'copilot', label: 'AI Business Copilot', icon: MessageSquare },
     ],
   },
   {
@@ -139,16 +157,19 @@ const NAV_GROUPS: Array<{ title: string; items: Array<{ id: AdminTab; label: str
       { id: 'orders', label: 'Orders', icon: ShoppingBag },
       { id: 'products', label: 'Products Catalog', icon: Package },
       { id: 'coupons', label: 'Coupons & Offers', icon: Tag },
+      { id: 'experiments', label: 'A/B Experiments', icon: FlaskConical },
     ],
   },
   {
     title: 'Operations',
     items: [
       { id: 'stores', label: 'Stores', icon: Store },
+      { id: 'cities', label: 'Multi-City Engine', icon: Globe },
       { id: 'users', label: 'Customers & Riders', icon: Users },
       { id: 'recruitment', label: 'Partner Recruitment', icon: Bike },
       { id: 'incentives', label: 'Rider Incentives', icon: Award },
       { id: 'zones', label: 'Delivery Zones', icon: MapPin },
+      { id: 'quality', label: 'Eco & Quality', icon: Leaf },
       { id: 'lowstock', label: 'Inventory Alerts', icon: AlertTriangle },
     ],
   },
@@ -157,6 +178,7 @@ const NAV_GROUPS: Array<{ title: string; items: Array<{ id: AdminTab; label: str
     items: [
       { id: 'payments', label: 'Payments & Payouts', icon: IndianRupee },
       { id: 'finance', label: 'Financial Summary', icon: Wallet },
+      { id: 'economics', label: 'Unit Economics', icon: TrendingUp },
     ],
   },
   {
@@ -169,6 +191,7 @@ const NAV_GROUPS: Array<{ title: string; items: Array<{ id: AdminTab; label: str
   {
     title: 'Governance',
     items: [
+      { id: 'health', label: 'Platform Health', icon: Activity },
       { id: 'audit', label: 'Audit Logs', icon: ShieldAlert },
       { id: 'roles', label: 'Roles & Permissions', icon: KeyRound },
       { id: 'security', label: 'Security Center', icon: Lock },
@@ -216,6 +239,10 @@ function AdminConsole({ user, onLogout }: { user: any; onLogout: () => void }) {
   const [configDraft, setConfigDraft] = useState<any>(null);
   const [ticketFilter, setTicketFilter] = useState<'ALL' | 'OPEN' | 'IN_PROGRESS' | 'RESOLVED'>('ALL');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
+    const activeGroup = FLAT_NAV.find((n) => n.id === getInitialAdminTab())?.group || 'Command Center';
+    return { [activeGroup]: true };
+  });
 
   useEffect(() => {
     try { localStorage.setItem('grocdash_admin_sidebar_collapsed', String(collapsed)); } catch { /* ignore */ }
@@ -364,15 +391,22 @@ function AdminConsole({ user, onLogout }: { user: any; onLogout: () => void }) {
           </button>
         </div>
 
-        <nav className="mt-3 space-y-4 flex-1 overflow-y-auto pr-0.5 no-scrollbar">
-          {NAV_GROUPS.map((group) => (
+        <nav className="mt-3 space-y-2.5 flex-1 overflow-y-auto pr-0.5 no-scrollbar">
+          {NAV_GROUPS.map((group) => {
+            const isOpen = collapsed || Boolean(openGroups[group.title]) || group.items.some((i) => i.id === tab);
+            return (
             <div key={group.title} className="space-y-1">
               {!collapsed && (
-                <div className="px-2.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-white/40 mb-1">
-                  {group.title}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpenGroups((prev) => ({ ...prev, [group.title]: !isOpen }))}
+                  className="w-full px-2.5 py-1 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-[0.12em] text-white/45 hover:text-white/75 cursor-pointer"
+                >
+                  <span>{group.title}</span>
+                  <span>{isOpen ? '−' : '+'}</span>
+                </button>
               )}
-              {group.items.map((item) => {
+              {isOpen && group.items.map((item) => {
                 const count = badgeFor(item.id);
                 return (
                   <button
@@ -395,7 +429,8 @@ function AdminConsole({ user, onLogout }: { user: any; onLogout: () => void }) {
                 );
               })}
             </div>
-          ))}
+            );
+          })}
         </nav>
 
         <div className="pt-3 mt-2 border-t border-white/10 text-xs space-y-1.5 px-1">
@@ -741,17 +776,23 @@ function AdminConsole({ user, onLogout }: { user: any; onLogout: () => void }) {
         <Suspense fallback={<div className="space-y-4"><Skeleton className="h-24" /><Skeleton className="h-64" /></div>}>
           {tab === 'liveops' && <LiveOpsPanel onNotice={setNotice} />}
           {tab === 'insights' && <AIInsightsPanel onJump={(id) => setTab(id as AdminTab)} />}
+          {tab === 'copilot' && <AICopilotPanel />}
           {tab === 'recruitment' && <RecruitmentPanel onNotice={setNotice} />}
           {tab === 'orders' && <OrdersAdminPanel onNotice={setNotice} />}
           {tab === 'stores' && <StoresAdminPanel onNotice={setNotice} />}
+          {tab === 'cities' && <MultiCityPanel onNotice={setNotice} />}
           {tab === 'users' && <UsersAdminPanel onNotice={setNotice} />}
           {tab === 'products' && <ProductsAdminPanel onNotice={setNotice} />}
+          {tab === 'experiments' && <ExperimentsPanel onNotice={setNotice} />}
           {tab === 'payments' && <PaymentsPayoutsPanel onNotice={setNotice} />}
           {tab === 'finance' && <FinanceSummaryPanel />}
+          {tab === 'economics' && <UnitEconomicsPanel />}
           {tab === 'incentives' && <IncentivesAdminPanel onNotice={setNotice} />}
           {tab === 'zones' && <ZonesAdminPanel onNotice={setNotice} />}
+          {tab === 'quality' && <EcoAndQualityPanel />}
           {tab === 'lowstock' && <LowStockPanel />}
           {tab === 'broadcasts' && <BroadcastPanel onNotice={setNotice} />}
+          {tab === 'health' && <PlatformHealthPanel />}
           {tab === 'roles' && <RolesPermissionsPanel />}
           {tab === 'security' && <SecurityCenterPanel currentRole={user.role} onNotice={setNotice} />}
         </Suspense>
@@ -910,6 +951,17 @@ function AdminConsole({ user, onLogout }: { user: any; onLogout: () => void }) {
                             All items: {t.orderId.items.map((it: any) => `${it.quantity}× ${it.name}`).join(', ')}
                           </div>
                         )}
+                      </div>
+                    )}
+
+                    {/* Attached customer photo evidence */}
+                    {Array.isArray(t.attachments) && t.attachments.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {t.attachments.map((src: string, idx: number) => (
+                          <a key={idx} href={src} target="_blank" rel="noreferrer" className="block h-16 w-16 rounded-xl overflow-hidden border border-[#123C2A]/15 hover:opacity-90">
+                            <img src={src} alt={`Ticket attachment ${idx + 1}`} className="h-full w-full object-cover" />
+                          </a>
+                        ))}
                       </div>
                     )}
 

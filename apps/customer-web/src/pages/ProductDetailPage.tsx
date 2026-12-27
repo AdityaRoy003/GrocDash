@@ -2,7 +2,7 @@ import React, { Suspense, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useDispatch, useSelector } from 'react-redux';
-import { BellRing, Box, Heart, ShieldCheck, Star, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, BellRing, Box, Heart, ShieldCheck, Star, CheckCircle2 } from 'lucide-react';
 import { Badge, Button, Card, Input, Skeleton } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
@@ -26,6 +26,19 @@ export function ProductDetailPage() {
   const [targetRupees, setTargetRupees] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewText, setReviewText] = useState('');
+  const [saved, setSaved] = useState(false);
+
+  async function toggleWishlist() {
+    if (!user) return navigate('/auth');
+    try {
+      const res = await api.post<{ inWishlist: boolean }>(`/wishlist/${product._id}`);
+      const next = Boolean(res.data?.inWishlist);
+      setSaved(next);
+      dispatch(pushToast({ message: next ? 'Saved to wishlist' : 'Removed from wishlist', tone: 'info' }));
+    } catch {
+      dispatch(pushToast({ message: 'Could not update wishlist', tone: 'error' }));
+    }
+  }
 
   const { data, isLoading } = useQuery({
     queryKey: ['product', slug, storeId],
@@ -92,7 +105,38 @@ export function ProductDetailPage() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 pt-6 space-y-10">
+    <div className="min-h-screen bg-[#F4F6F1] pb-24 lg:pb-10">
+      {/* Dedicated Distraction-Free Product Top Bar */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#123C2A]/10">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+              if (idx > 0) navigate(-1);
+              else navigate('/catalog');
+            }}
+            aria-label="Go back"
+            className="h-9 w-9 rounded-full bg-[#F4F6F1] hover:bg-[#123C2A] hover:text-[#A8E64C] text-[#123C2A] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div className="text-xs font-bold text-[#18251C] truncate px-2">{product.name}</div>
+          <button
+            type="button"
+            aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'}
+            aria-pressed={saved}
+            onClick={toggleWishlist}
+            className={`h-9 w-9 rounded-full bg-[#F4F6F1] flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+              saved ? 'text-rose-500' : 'text-[#123C2A]'
+            }`}
+          >
+            <Heart className={`w-4 h-4 ${saved ? 'fill-rose-500' : ''}`} />
+          </button>
+        </div>
+      </header>
+
+      <div className="max-w-7xl mx-auto px-3 sm:px-4 pt-4 space-y-8">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Visual Gallery / 3D Viewer */}
         <div className="lg:col-span-5 space-y-3">
@@ -185,13 +229,11 @@ export function ProductDetailPage() {
               <Button
                 variant="outline"
                 size="lg"
-                onClick={async () => {
-                  if (!user) return navigate('/auth');
-                  await api.post(`/wishlist/${product._id}`);
-                  dispatch(pushToast({ message: 'Wishlist updated' }));
-                }}
+                onClick={toggleWishlist}
+                aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'}
+                className={saved ? '!border-rose-300 !text-rose-500' : ''}
               >
-                <Heart className="w-4 h-4" />
+                <Heart className={`w-4 h-4 ${saved ? 'fill-rose-500 text-rose-500' : ''}`} />
               </Button>
             </div>
           </Card>
@@ -293,6 +335,31 @@ export function ProductDetailPage() {
           </div>
         </section>
       )}
+      {/* Sticky Mobile Add-to-Basket Bar */}
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-[#123C2A]/12 shadow-[0_-8px_24px_rgba(9,37,26,0.1)] px-4 py-3 flex items-center justify-between gap-3 pb-safe">
+        <div className="leading-tight">
+          <div className="text-[11px] font-semibold text-[#778078]">{activeVariant?.label || product.unitLabel}</div>
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-lg font-extrabold text-[#123C2A]">
+              {formatINR(activeVariant?.sellingPricePaise ?? product.sellingPricePaise)}
+            </span>
+            {(activeVariant?.mrpPaise ?? product.mrpPaise) > (activeVariant?.sellingPricePaise ?? product.sellingPricePaise) && (
+              <span className="text-[11px] text-[#778078] line-through">
+                {formatINR(activeVariant?.mrpPaise ?? product.mrpPaise)}
+              </span>
+            )}
+          </div>
+        </div>
+        <Button
+          size="md"
+          onClick={addToCart}
+          disabled={!activeVariant || activeVariant.availableQty <= 0}
+          className="px-6"
+        >
+          {activeVariant && activeVariant.availableQty > 0 ? 'Add to Basket' : 'Out of Stock'}
+        </Button>
+      </div>
+      </div>
     </div>
   );
 }

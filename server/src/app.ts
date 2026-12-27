@@ -14,8 +14,11 @@ import storeRoutes from './modules/store.routes.js';
 import deliveryRoutes from './modules/delivery.routes.js';
 import adminRoutes from './modules/admin.routes.js';
 import featuresRoutes from './modules/features.routes.js';
+import ecosystemRoutes from './modules/ecosystem.routes.js';
+import intelligenceRoutes from './modules/intelligence.routes.js';
 import { publicRecruitmentRouter, adminRecruitmentRouter } from './modules/recruitment.routes.js';
 import { isLiveRazorpayConfigured } from './services/payment.service.js';
+import { requestTelemetryMiddleware } from './services/observability.service.js';
 
 export function createApp() {
   const app = express();
@@ -53,6 +56,7 @@ export function createApp() {
   app.use(express.urlencoded({ extended: true, limit: '2mb' }));
   app.use(cookieParser());
   app.use(noSqlSanitizer);
+  app.use(requestTelemetryMiddleware);
 
   if (env.NODE_ENV !== 'test') {
     app.use(morgan('dev'));
@@ -62,7 +66,15 @@ export function createApp() {
       standardHeaders: true,
       legacyHeaders: false,
     });
+    const authLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 60,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { success: false, message: 'Too many authentication attempts. Please try again shortly.' },
+    });
     app.use(env.API_PREFIX, limiter);
+    app.use(`${env.API_PREFIX}/auth`, authLimiter);
   }
 
   // Health & integration status endpoint (transparent about demo vs live adapters)
@@ -99,6 +111,8 @@ export function createApp() {
   app.use(`/api/delivery-partner`, publicRecruitmentRouter);
   app.use(`${env.API_PREFIX}/admin`, adminRoutes);
   app.use(`${env.API_PREFIX}`, featuresRoutes);
+  app.use(`${env.API_PREFIX}`, ecosystemRoutes);
+  app.use(`${env.API_PREFIX}`, intelligenceRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
