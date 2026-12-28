@@ -88,13 +88,36 @@ router.get(
       .filter(Boolean)
       .sort((a: any, b: any) => a.distanceKm - b.distanceKm);
 
+    if (
+      resolved.eta.serviceable &&
+      !eligibleStores.some((s: any) => s._id === resolved.eta.storeId) &&
+      resolved.store
+    ) {
+      eligibleStores.unshift({
+        _id: String(resolved.store._id),
+        name: resolved.store.name,
+        code: resolved.store.code,
+        city: resolved.zone?.city || resolved.store.address?.city,
+        line1: resolved.store.address?.line1,
+        pincode: resolved.store.address?.pincode,
+        distanceKm: Math.round((resolved.eta.distanceKm || 0) * 10) / 10,
+        prepTimeMinutes: resolved.store.prepTimeMinutes || 12,
+        estimatedMinutesMin: resolved.eta.estimatedMinutesMin,
+        estimatedMinutesMax: resolved.eta.estimatedMinutesMax,
+        serviceRadiusKm: resolved.store.serviceRadiusKm || 6,
+        availableRiders: resolved.eta.availableRiders,
+      });
+    }
+
     res.json({
       success: true,
       data: {
         ...resolved.eta,
         pricing: resolved.pricingConfig,
         zoneName: resolved.zone?.name,
-        city: resolved.store?.address?.city,
+        city: resolved.zone?.city || resolved.store?.address?.city,
+        state: resolved.zone?.state || resolved.store?.address?.state,
+        zoneCenter: resolved.zone?.center || resolved.store?.location,
         eligibleStores,
       },
     });
@@ -362,6 +385,16 @@ router.get(
   })
 );
 
+// Clear customer's saved recent searches
+router.delete(
+  '/products/recent-searches',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    await User.findByIdAndUpdate(req.user!.userId, { $set: { recentSearches: [] } });
+    res.json({ success: true, data: { cleared: true } });
+  })
+);
+
 // Catalogue listing with search, category, brand, price, dietary, sorting, pagination
 router.get(
   '/products',
@@ -380,7 +413,8 @@ router.get(
         { tags: new RegExp(safe, 'i') },
         { searchKeywords: new RegExp(safe, 'i') },
       ];
-      if (req.user && q.length >= 2) {
+      // Only record explicitly submitted global searches (never debounced category typing!)
+      if (req.user && q.length >= 2 && req.query.trackSearch === 'true') {
         await User.findByIdAndUpdate(req.user.userId, {
           $pull: { recentSearches: q },
         });

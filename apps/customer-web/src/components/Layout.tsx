@@ -84,10 +84,10 @@ function LocationModal() {
       if (res.data.serviceable) {
         dispatch(
           setLocation({
-            label: labelOverride || res.data.zoneName || `${code}, ${res.data.city || 'Bengaluru'}`,
+            label: labelOverride || res.data.zoneName || `${code}, ${res.data.city || ''}`.trim(),
             pincode: code,
-            lat: lat ?? current.lat ?? 12.9762,
-            lng: lng ?? current.lng ?? 77.6485,
+            lat: lat ?? res.data.zoneCenter?.lat ?? current.lat ?? 12.9762,
+            lng: lng ?? res.data.zoneCenter?.lng ?? current.lng ?? 77.6485,
             storeId: res.data.storeId,
             eta: res.data,
           })
@@ -263,7 +263,9 @@ function LocationModal() {
 
 function SearchBarWithAutocomplete() {
   const navigate = useNavigate();
+  const routeLoc = useLocation();
   const dispatch = useDispatch();
+  const user = useSelector((s: RootState) => s.auth.user);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<any>({ suggestions: [], trendingSearches: [], recentSearches: [] });
@@ -273,6 +275,17 @@ function SearchBarWithAutocomplete() {
     try { return JSON.parse(localStorage.getItem('grocdash_recent_searches') || '[]'); } catch { return []; }
   });
   const boxRef = useRef<HTMLDivElement>(null);
+
+  // Sync top global search input with URL ONLY during global search (never overwrite with category-scoped filter)
+  useEffect(() => {
+    if (routeLoc.pathname !== '/catalog') return;
+    const sp = new URLSearchParams(routeLoc.search);
+    if (!sp.get('category')) {
+      setQuery(sp.get('q') || '');
+    } else {
+      setQuery('');
+    }
+  }, [routeLoc.pathname, routeLoc.search]);
 
   useEffect(() => {
     const t = setTimeout(async () => {
@@ -302,12 +315,16 @@ function SearchBarWithAutocomplete() {
       try { localStorage.setItem('grocdash_recent_searches', JSON.stringify(next)); } catch { /* ignore */ }
     }
     setOpen(false);
-    navigate(`/catalog?q=${encodeURIComponent(clean)}`);
+    navigate(clean ? `/catalog?q=${encodeURIComponent(clean)}&track=1` : '/catalog');
   }
 
-  function clearRecentSearches() {
+  async function clearRecentSearches() {
     setLocalRecent([]);
+    setSuggestions((prev: any) => ({ ...prev, recentSearches: [] }));
     try { localStorage.removeItem('grocdash_recent_searches'); } catch { /* ignore */ }
+    if (user) {
+      try { await api.delete('/products/recent-searches'); } catch { /* ignore */ }
+    }
   }
 
   function startVoice() {
@@ -415,7 +432,7 @@ function SearchBarWithAutocomplete() {
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="text-[10px] uppercase tracking-wider font-bold text-[#778078]">Recent</span>
-                    {localRecent.length > 0 && (
+                    {(localRecent.length > 0 || (suggestions.recentSearches?.length ?? 0) > 0) && (
                       <button type="button" onClick={clearRecentSearches} className="text-[10px] font-bold text-[#123C2A] hover:underline cursor-pointer">
                         Clear
                       </button>
@@ -787,9 +804,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
     routeLoc.pathname.startsWith('/reset-password') ||
     routeLoc.pathname.startsWith('/products/') ||
     routeLoc.pathname.startsWith('/orders');
-  const hideMobileSearch = ['/catalog', '/profile', '/orders', '/cart', '/checkout', '/auth', '/reset-password', '/group-cart', '/products/'].some((p) =>
-    routeLoc.pathname.startsWith(p)
-  );
+  const catalogParams = routeLoc.pathname === '/catalog' ? new URLSearchParams(routeLoc.search) : null;
+  const isCategoryView = Boolean(catalogParams?.get('category'));
+  const hideMobileSearch =
+    isCategoryView ||
+    ['/profile', '/orders', '/cart', '/checkout', '/auth', '/reset-password', '/group-cart', '/products/'].some((p) =>
+      routeLoc.pathname.startsWith(p)
+    );
   const hideFloatingCart = isFocusPage || routeLoc.pathname.startsWith('/checkout');
   const showFloatingCart = Boolean(cart && cart.itemCount > 0 && !hideFloatingCart);
 

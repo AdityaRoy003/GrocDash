@@ -290,10 +290,10 @@ export function calcDiscountPercent(mrpPaise: number, sellingPricePaise: number)
 export function formatUnitPrice(pricePaise: number, weightGrams?: number, unitLabel?: string): string | null {
   if (!Number.isFinite(pricePaise) || pricePaise <= 0) return null;
   const label = (unitLabel || '').toLowerCase().trim();
-  const isLiquid = /\b(ml|l|ltr|litre|liter)\b/.test(label);
+  const isLiquid = /(\d|\b)\s*(ml|l|ltr|litre|liter)\b/.test(label);
 
-  let grams = Number.isFinite(weightGrams) && (weightGrams || 0) > 0 ? Number(weightGrams) : 0;
-  if (!grams && label) {
+  let grams = 0;
+  if (label) {
     const m = label.match(/(\d+(?:\.\d+)?)\s*(kg|g|gm|gms|l|ltr|litre|liter|ml|pcs?|pc|pack|eggs?|dozen)/);
     if (m) {
       const val = parseFloat(m[1]);
@@ -306,6 +306,9 @@ export function formatUnitPrice(pricePaise: number, weightGrams?: number, unitLa
         return `${formatINR(Math.round(pricePaise / val), false)}/pc`;
       }
     }
+  }
+  if (!grams && Number.isFinite(weightGrams) && (weightGrams || 0) > 0) {
+    grams = Number(weightGrams);
   }
   if (!grams || grams <= 0) return null;
   if (grams >= 1000) {

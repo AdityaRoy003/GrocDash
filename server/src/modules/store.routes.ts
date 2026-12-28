@@ -22,7 +22,7 @@ import { validate } from '../middleware/validate.js';
 import { AppError, asyncHandler, parsePagination } from '../utils/helpers.js';
 import { transitionOrderStatus } from './order.routes.js';
 import { createNotification, writeAuditLog } from '../services/notification.service.js';
-import { emitToUser, emitToStore } from '../sockets/index.js';
+import { emitToUser, emitToStore, emitToAdmin } from '../sockets/index.js';
 import { triggerPriceDropAlerts } from '../services/inventory.service.js';
 
 const router = Router();
@@ -31,12 +31,17 @@ router.use(authenticate, authorize('STORE_MANAGER', 'STORE_STAFF', 'ADMIN', 'SUP
 
 async function resolveStoreId(req: any): Promise<string> {
   const fromQuery = req.query.storeId || req.body?.storeId;
-  if ((req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN') && fromQuery) {
+  const isAdminRole = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+  if (isAdminRole && fromQuery) {
     return String(fromQuery);
   }
   if (req.user.storeId) return String(req.user.storeId);
+  // Strict tenant isolation: never let an unassigned store account fall back to another store!
+  if (!isAdminRole) {
+    throw new AppError('No store is assigned to this account. Contact a Super Admin.', 403);
+  }
   const store = await Store.findOne({ isActive: true }).select('_id').lean();
-  if (!store) throw new AppError('No store assigned to this account', 404);
+  if (!store) throw new AppError('No active store found', 404);
   return String(store._id);
 }
 
@@ -72,6 +77,9 @@ router.patch(
     const storeId = await resolveStoreId(req);
     const isActive = Boolean(req.body.isActive);
     const store = await Store.findByIdAndUpdate(storeId, { isActive }, { new: true }).lean();
+    const statusPayload = { storeId, isActive, name: store?.name, timestamp: new Date().toISOString() };
+    emitToStore(storeId, 'store:status_changed', statusPayload);
+    emitToAdmin('store:status_changed', statusPayload);
     await writeAuditLog({
       actorId: req.user!.userId,
       actorEmail: req.user!.email,

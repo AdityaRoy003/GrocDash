@@ -211,8 +211,10 @@ function getInitialAdminTab(): AdminTab {
   return VALID_TABS.includes(t) ? t : 'overview';
 }
 
-function DeltaPill({ value }: { value?: number }) {
-  if (value === undefined || value === null) return null;
+function DeltaPill({ value }: { value?: number | null }) {
+  if (value === undefined || value === null) {
+    return <span className="inline-flex items-center text-[10px] font-semibold text-[#778078]">No prior data</span>;
+  }
   const up = value >= 0;
   return (
     <span className={`inline-flex items-center gap-0.5 text-[10px] font-extrabold ${up ? 'text-[#1f6a45]' : 'text-red-600'}`}>

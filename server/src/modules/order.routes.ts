@@ -36,7 +36,7 @@ import {
   verifyWebhookSignature,
 } from '../services/payment.service.js';
 import { createNotification, enqueueOutboxEvent, writeAuditLog } from '../services/notification.service.js';
-import { emitToOrder, emitToStore, emitToUser } from '../sockets/index.js';
+import { emitToOrder, emitToStore, emitToUser, emitToAdmin } from '../sockets/index.js';
 
 const router = Router();
 
@@ -63,22 +63,23 @@ export async function transitionOrderStatus(params: {
   });
   await order.save();
 
-  emitToOrder(String(order._id), 'order:updated', {
+  const eventPayload = {
     orderId: String(order._id),
     orderNumber: order.orderNumber,
+    storeId: String(order.storeId),
+    deliveryPartnerId: order.deliveryPartnerId ? String(order.deliveryPartnerId) : undefined,
     status: order.status,
     note: params.note,
     etaMinutes: order.etaMinutes,
     timestamp: new Date().toISOString(),
-  });
-  emitToUser(String(order.customerId), 'order:updated', {
-    orderId: String(order._id),
-    orderNumber: order.orderNumber,
-    status: order.status,
-    note: params.note,
-    etaMinutes: order.etaMinutes,
-    timestamp: new Date().toISOString(),
-  });
+  };
+  emitToOrder(String(order._id), 'order:updated', eventPayload);
+  emitToUser(String(order.customerId), 'order:updated', eventPayload);
+  emitToStore(String(order.storeId), 'order:updated', eventPayload);
+  emitToAdmin('order:updated', eventPayload);
+  if (order.deliveryPartnerId) {
+    emitToUser(String(order.deliveryPartnerId), 'order:updated', eventPayload);
+  }
 
   return order;
 }

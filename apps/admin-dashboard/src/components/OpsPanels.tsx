@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, Download, Plus, Eye, Trash2, ShieldCheck } from 'lucide-react';
 import { getErrorMessage } from '@grocdash/api-client';
-import { Badge, Button, Card, ConfirmDialog, Input, Modal, OrderStatusBadge } from '@grocdash/ui';
+import { Badge, Button, Card, ConfirmDialog, Input, Modal, OrderStatusBadge, Select } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
 
@@ -401,26 +401,30 @@ export function UsersAdminPanel({ onNotice }: { onNotice: (msg: string) => void 
 
 export function ZonesAdminPanel({ onNotice }: { onNotice: (msg: string) => void }) {
   const qc = useQueryClient();
-  const [form, setForm] = useState({ name: '', city: 'Bengaluru', state: 'Karnataka', pincodes: '', baseDeliveryFeePaise: '2500', freeDeliveryThresholdPaise: '39900', surgeMultiplier: '1.0' });
+  const [form, setForm] = useState({ name: '', city: '', state: '', storeId: '', pincodes: '', baseDeliveryFeePaise: '2500', freeDeliveryThresholdPaise: '39900', surgeMultiplier: '1.0' });
   const { data: zones } = useQuery({ queryKey: ['admin-zones'], queryFn: async () => (await api.get<any[]>('/admin/zones')).data });
+  const { data: stores } = useQuery({ queryKey: ['admin-stores'], queryFn: async () => (await api.get<any[]>('/admin/stores')).data });
 
   async function createZone(e: React.FormEvent) {
     e.preventDefault();
     try {
+      const selectedStore = (stores || []).find((s: any) => s._id === form.storeId);
       await api.post('/admin/zones', {
-        name: form.name,
-        city: form.city,
-        state: form.state,
+        name: form.name.trim(),
+        city: form.city.trim() || selectedStore?.address?.city || form.name.trim(),
+        state: form.state.trim() || selectedStore?.address?.state || 'India',
+        storeId: form.storeId || undefined,
         pincodes: form.pincodes.split(',').map((p) => p.trim()).filter(Boolean),
-        center: { lat: 12.9716, lng: 77.5946 },
+        center: selectedStore?.location || { lat: 12.9716, lng: 77.5946 },
         radiusKm: 6,
         baseDeliveryFeePaise: Number(form.baseDeliveryFeePaise) || 2500,
         freeDeliveryThresholdPaise: Number(form.freeDeliveryThresholdPaise) || 39900,
         surgeMultiplier: Number(form.surgeMultiplier) || 1,
       });
-      setForm({ name: '', city: 'Bengaluru', state: 'Karnataka', pincodes: '', baseDeliveryFeePaise: '2500', freeDeliveryThresholdPaise: '39900', surgeMultiplier: '1.0' });
+      setForm({ name: '', city: '', state: '', storeId: '', pincodes: '', baseDeliveryFeePaise: '2500', freeDeliveryThresholdPaise: '39900', surgeMultiplier: '1.0' });
       qc.invalidateQueries({ queryKey: ['admin-zones'] });
-      onNotice('New delivery zone created!');
+      qc.invalidateQueries({ queryKey: ['admin-stores'] });
+      onNotice('New delivery zone created & synced!');
     } catch (err) {
       onNotice(getErrorMessage(err, 'Could not create delivery zone'));
     }
@@ -431,8 +435,21 @@ export function ZonesAdminPanel({ onNotice }: { onNotice: (msg: string) => void 
       <Card className="lg:col-span-5 p-5 space-y-3 h-fit">
         <h3 className="font-extrabold text-[#123C2A] flex items-center gap-1.5"><Plus className="w-4 h-4" /> Add Delivery Zone</h3>
         <form onSubmit={createZone} className="space-y-3">
-          <Input label="Zone Name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          <Input label="Pincodes (comma-separated)" required placeholder="560038, 560071" value={form.pincodes} onChange={(e) => setForm({ ...form, pincodes: e.target.value })} />
+          <Input label="Zone Name" required placeholder="e.g. Noida Sector 18" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="City" required placeholder="e.g. Noida" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+            <Input label="State" required placeholder="e.g. Uttar Pradesh" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} />
+          </div>
+          <Select
+            label="Link Serving Store (syncs pincodes)"
+            value={form.storeId}
+            onChange={(val) => setForm({ ...form, storeId: val })}
+            options={[
+              { value: '', label: 'Auto-assign active store' },
+              ...(stores || []).map((s: any) => ({ value: s._id, label: `${s.name} (${s.address?.city || ''})` })),
+            ]}
+          />
+          <Input label="Pincodes (comma-separated)" required placeholder="201310, 201301" value={form.pincodes} onChange={(e) => setForm({ ...form, pincodes: e.target.value })} />
           <div className="grid grid-cols-2 gap-3">
             <Input label="Base Fee (paise)" type="number" value={form.baseDeliveryFeePaise} onChange={(e) => setForm({ ...form, baseDeliveryFeePaise: e.target.value })} />
             <Input label="Free Above (paise)" type="number" value={form.freeDeliveryThresholdPaise} onChange={(e) => setForm({ ...form, freeDeliveryThresholdPaise: e.target.value })} />

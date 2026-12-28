@@ -35,7 +35,12 @@ export async function resolveNearestServiceableStore(params: {
   });
 
   let selectedStore: any = null;
+  let matchedZone: any = null;
   let distanceKm = 2.0;
+
+  if (params.pincode) {
+    matchedZone = await DeliveryZone.findOne({ isActive: true, pincodes: params.pincode }).lean();
+  }
 
   if (params.preferredStoreId) {
     selectedStore = stores.find((s) => String(s._id) === params.preferredStoreId) || null;
@@ -59,7 +64,24 @@ export async function resolveNearestServiceableStore(params: {
     if (selectedStore) distanceKm = 2.4;
   }
 
-  if (selectedStore && params.location) {
+  // Fallback: if an active DeliveryZone covers this pincode (e.g. newly added by Admin in another area/city),
+  // match a store in that city (or the first active verified store if none created yet for that city)
+  // so Admin-created active Delivery Zones work immediately on the customer app!
+  if (!selectedStore && matchedZone) {
+    selectedStore =
+      stores.find((s) => s.serviceablePincodes?.includes(params.pincode!)) ||
+      stores.find((s) => s.address?.city?.toLowerCase() === matchedZone.city?.toLowerCase()) ||
+      stores.find((s) => s.address?.city?.toLowerCase() === matchedZone.name?.toLowerCase()) ||
+      stores[0];
+    if (selectedStore && params.location) {
+      const rawDist = haversineDistanceKm(params.location, selectedStore.location);
+      distanceKm = rawDist <= 40 ? rawDist : 3.2;
+    } else {
+      distanceKm = 3.2;
+    }
+  }
+
+  if (selectedStore && params.location && !matchedZone) {
     distanceKm = haversineDistanceKm(params.location, selectedStore.location);
   }
 
@@ -98,13 +120,15 @@ export async function resolveNearestServiceableStore(params: {
     };
   }
 
-  const zone = await DeliveryZone.findOne({
-    isActive: true,
-    $or: [
-      ...(params.pincode ? [{ pincodes: params.pincode }] : []),
-      { city: selectedStore.address.city },
-    ],
-  }).lean();
+  const zone =
+    matchedZone ||
+    (await DeliveryZone.findOne({
+      isActive: true,
+      $or: [
+        ...(params.pincode ? [{ pincodes: params.pincode }] : []),
+        { city: selectedStore.address.city },
+      ],
+    }).lean());
 
   const prepMinutes = selectedStore.prepTimeMinutes || 12;
   // Average urban speed ~18 km/h => ~3.33 min/km

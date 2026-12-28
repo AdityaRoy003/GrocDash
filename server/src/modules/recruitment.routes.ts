@@ -792,6 +792,13 @@ adminRecruitmentRouter.patch(
         const randCode = crypto.randomBytes(2).toString('hex').toUpperCase();
         const cityCode = enquiry.city.slice(0, 3).toUpperCase().replace(/[^A-Z]/g, 'X');
         const slugBase = enquiry.storeName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'partner-store';
+        const { DeliveryZone } = await import('../models/index.js');
+        const matchingZone = await DeliveryZone.findOne({
+          $or: [
+            { pincodes: enquiry.pincode },
+            { city: new RegExp(`^${enquiry.city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+          ],
+        }).lean();
         storeDoc = await Store.create({
           name: enquiry.storeName,
           slug: `${slugBase}-${randCode.toLowerCase()}`,
@@ -801,10 +808,10 @@ adminRecruitmentRouter.patch(
           address: {
             line1: `${enquiry.storeName}, ${enquiry.city}`,
             city: enquiry.city,
-            state: 'Karnataka',
+            state: matchingZone?.state || (enquiry as any).state || 'India',
             pincode: enquiry.pincode,
           },
-          location: { lat: 12.9716, lng: 77.5946 },
+          location: matchingZone?.center || { lat: 12.9716, lng: 77.5946 },
           serviceRadiusKm: 6,
           serviceablePincodes: [enquiry.pincode],
           prepTimeMinutes: 15,

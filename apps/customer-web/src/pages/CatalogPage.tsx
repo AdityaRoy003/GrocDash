@@ -108,20 +108,27 @@ export function CatalogPage() {
   const page = Number(searchParams.get('page') || 1);
   const [maxPrice, setMaxPrice] = useState(searchParams.get('maxPrice') || '');
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [catSearchOpen, setCatSearchOpen] = useState(Boolean(q));
-  const [catQuery, setCatQuery] = useState(q);
+  const [catSearchOpen, setCatSearchOpen] = useState(false);
+  const [catQuery, setCatQuery] = useState(category ? q : '');
 
   useEffect(() => {
     setMaxPrice(searchParams.get('maxPrice') || '');
   }, [searchParams]);
 
+  // Keep Category Search strictly separate from Global Search:
+  // When navigating between categories or arriving from top Global Search, keep the in-category box closed.
   useEffect(() => {
-    setCatQuery(q);
-    if (q) setCatSearchOpen(true);
-  }, [q]);
+    if (!category) {
+      setCatSearchOpen(false);
+      setCatQuery('');
+    } else {
+      setCatQuery(q);
+    }
+  }, [category, q]);
 
-  // Debounce in-category search so typing filters live without leaving the category
+  // Debounce ONLY in-category search (never fires for global top-bar search!)
   useEffect(() => {
+    if (!category || !catSearchOpen) return;
     const t = setTimeout(() => {
       const trimmed = catQuery.trim();
       if (trimmed !== q) {
@@ -129,11 +136,12 @@ export function CatalogPage() {
         if (trimmed) next.set('q', trimmed);
         else next.delete('q');
         next.delete('page');
+        next.delete('track');
         setSearchParams(next, { replace: true });
       }
     }, 280);
     return () => clearTimeout(t);
-  }, [catQuery, q, searchParams, setSearchParams]);
+  }, [category, catSearchOpen, catQuery, q, searchParams, setSearchParams]);
 
   const { data: categories } = useQuery({
     queryKey: ['categories'],
@@ -156,6 +164,7 @@ export function CatalogPage() {
       if (dietary) p.set('dietary', dietary);
       if (searchParams.get('trending')) p.set('trending', 'true');
       if (searchParams.get('bestseller')) p.set('bestseller', 'true');
+      if (searchParams.get('track') === '1' && !category) p.set('trackSearch', 'true');
       if (maxPrice) p.set('maxPrice', String(Number(maxPrice) * 100));
       if (storeId) p.set('storeId', storeId);
       p.set('page', String(page));
@@ -174,7 +183,12 @@ export function CatalogPage() {
 
   const activeFilterCount = [category, brand, dietary, searchParams.get('maxPrice')].filter(Boolean).length;
   const activeCategoryObj = categories?.find((c: any) => c.slug === category);
-  const activeTitle = activeCategoryObj?.name || (category ? category.replace(/-/g, ' ') : 'All Groceries & Essentials');
+  const isGlobalSearch = Boolean(q) && !category;
+  const activeTitle = category
+    ? activeCategoryObj?.name || category.replace(/-/g, ' ')
+    : isGlobalSearch
+      ? `Search results for "${q}"`
+      : 'All Groceries & Essentials';
 
   return (
     <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 pt-4 lg:pt-6 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6">
@@ -345,22 +359,44 @@ export function CatalogPage() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {/* Zepto / Blinkit style Search-in-Category Icon */}
-              <button
-                type="button"
-                onClick={() => {
-                  setCatSearchOpen((v) => !v);
-                  if (catSearchOpen && catQuery) setCatQuery('');
-                }}
-                aria-label={catSearchOpen ? 'Close category search' : `Search in ${activeTitle}`}
-                className={`h-9 w-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
-                  catSearchOpen || q
-                    ? 'bg-[#123C2A] text-[#A8E64C] border-[#123C2A]'
-                    : 'bg-[#F4F6F1] text-[#123C2A] border-[#123C2A]/12 hover:bg-[#A8E64C]/25'
-                }`}
-              >
-                {catSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
-              </button>
+              {/* Category-scoped search icon ONLY inside a specific category (Global Search uses the top header bar!) */}
+              {category ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatSearchOpen((v) => !v);
+                    if (catSearchOpen && catQuery) {
+                      setCatQuery('');
+                      const next = new URLSearchParams(searchParams);
+                      next.delete('q');
+                      next.delete('page');
+                      setSearchParams(next, { replace: true });
+                    }
+                  }}
+                  aria-label={catSearchOpen ? 'Close category search' : `Search in ${activeTitle}`}
+                  className={`h-9 w-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
+                    catSearchOpen || q
+                      ? 'bg-[#123C2A] text-[#A8E64C] border-[#123C2A]'
+                      : 'bg-[#F4F6F1] text-[#123C2A] border-[#123C2A]/12 hover:bg-[#A8E64C]/25'
+                  }`}
+                >
+                  {catSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
+                </button>
+              ) : isGlobalSearch ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = new URLSearchParams(searchParams);
+                    next.delete('q');
+                    next.delete('track');
+                    next.delete('page');
+                    setSearchParams(next);
+                  }}
+                  className="h-9 px-3 rounded-xl border border-[#123C2A]/15 bg-[#F4F6F1] hover:bg-[#123C2A] hover:text-[#A8E64C] text-xs font-bold text-[#123C2A] transition-colors cursor-pointer"
+                >
+                  Clear search
+                </button>
+              ) : null}
 
               <div className="hidden sm:block">
                 <FilterSelect
@@ -380,8 +416,8 @@ export function CatalogPage() {
             </div>
           </div>
 
-          {/* Expandable Search-Inside-Category Input */}
-          {catSearchOpen && (
+          {/* Expandable Search-Inside-Category Input (shown strictly inside a category) */}
+          {category && catSearchOpen && (
             <div className="flex items-center h-10 rounded-xl bg-[#F4F6F1] border border-[#123C2A]/15 px-3 focus-within:bg-white focus-within:ring-2 focus-within:ring-[#A8E64C] focus-within:border-[#123C2A] transition-all">
               <Search className="w-4 h-4 text-[#778078] shrink-0 mr-2" />
               <input
@@ -394,8 +430,8 @@ export function CatalogPage() {
                     setCatSearchOpen(false);
                   }
                 }}
-                placeholder={category ? `Search in ${activeTitle}...` : 'Search all groceries...'}
-                aria-label={category ? `Search in ${activeTitle}` : 'Search all groceries'}
+                placeholder={`Search in ${activeTitle}...`}
+                aria-label={`Search in ${activeTitle}`}
                 className="flex-1 bg-transparent text-xs sm:text-sm text-[#18251C] placeholder:text-[#778078] focus:outline-none min-w-0"
               />
               {catQuery && (

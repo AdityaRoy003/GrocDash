@@ -127,16 +127,21 @@ export async function buildCartSummary(userId: string, preferredStoreId?: string
     }
   }
 
-  const freeThreshold = platformConfig?.freeDeliveryThresholdPaise ?? 39900;
-  const baseDeliveryFee = platformConfig?.defaultDeliveryFeePaise ?? 2500;
-  const deliveryFeePaise = items.length === 0 ? 0 : subtotalPaise >= freeThreshold ? 0 : baseDeliveryFee;
-  const platformFeePaise = items.length === 0 ? 0 : platformConfig?.platformFeePaise ?? 500;
-  const grandTotalPaise = Math.max(0, subtotalPaise - couponDiscountPaise + deliveryFeePaise + platformFeePaise + taxPaise);
-  const productDiscountPaise = Math.max(0, mrpTotalPaise - subtotalPaise);
-
   const resolvedEta = effectiveStoreId
     ? await resolveNearestServiceableStore({ preferredStoreId: effectiveStoreId, location: store?.location })
     : null;
+
+  // Match zone/store pricing with checkout (order.routes.ts) so cart fees never drift from charged totals!
+  const freeThreshold =
+    resolvedEta?.pricingConfig?.freeDeliveryThresholdPaise ?? platformConfig?.freeDeliveryThresholdPaise ?? 39900;
+  const baseDeliveryFee =
+    resolvedEta?.pricingConfig?.deliveryFeePaise ?? platformConfig?.defaultDeliveryFeePaise ?? 2500;
+  const platformFeeUnit =
+    resolvedEta?.pricingConfig?.platformFeePaise ?? platformConfig?.platformFeePaise ?? 500;
+  const deliveryFeePaise = items.length === 0 ? 0 : subtotalPaise >= freeThreshold ? 0 : baseDeliveryFee;
+  const platformFeePaise = items.length === 0 ? 0 : platformFeeUnit;
+  const grandTotalPaise = Math.max(0, subtotalPaise - couponDiscountPaise + deliveryFeePaise + platformFeePaise + taxPaise);
+  const productDiscountPaise = Math.max(0, mrpTotalPaise - subtotalPaise);
 
   return {
     _id: String(cart._id),

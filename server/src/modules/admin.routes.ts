@@ -31,6 +31,7 @@ import { AppError, asyncHandler, parsePagination, slugify } from '../utils/helpe
 import { createNotification, writeAuditLog } from '../services/notification.service.js';
 import { triggerPriceDropAlerts } from '../services/inventory.service.js';
 import { transitionOrderStatus } from './order.routes.js';
+import { emitToOrder, emitToStore, emitToUser, emitToAdmin } from '../sockets/index.js';
 
 const router = Router();
 
@@ -98,7 +99,9 @@ router.get(
 
     const prevGmvPaise = prevOrders.reduce((s, o) => s + o.pricing.grandTotalPaise, 0);
     const prevNetRevenuePaise = prevOrders.reduce((s, o) => s + (o.pricing.commissionPaise || 0) + (o.pricing.platformFeePaise || 0), 0);
-    const pctDelta = (cur: number, prev: number) => (prev > 0 ? Math.round(((cur - prev) / prev) * 100) : cur > 0 ? 100 : 0);
+    // Never display misleading +100% growth when prior comparison period has zero data
+    const pctDelta = (cur: number, prev: number): number | null =>
+      prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null;
 
     // Delayed active deliveries (> 45 mins old and still active)
     const delayCutoff = now - 45 * 60_000;
@@ -347,12 +350,22 @@ router.patch(
     const product = await Product.findById(req.params.id);
     if (!product) throw new AppError('Product not found', 404);
     const oldPrice = product.sellingPricePaise;
+    const oldMrp = product.mrpPaise;
     for (const k of ['name', 'description', 'mrpPaise', 'sellingPricePaise', 'isActive', 'isFeatured', 'isTrending', 'isBestseller']) {
       if (req.body[k] !== undefined) (product as any)[k] = req.body[k];
     }
     await product.save();
+    const invSync: Record<string, unknown> = {};
+    if (req.body.sellingPricePaise !== undefined && req.body.sellingPricePaise !== oldPrice) {
+      invSync.sellingPricePaise = req.body.sellingPricePaise;
+    }
+    if (req.body.mrpPaise !== undefined && req.body.mrpPaise !== oldMrp) {
+      invSync.mrpPaise = req.body.mrpPaise;
+    }
+    if (Object.keys(invSync).length > 0) {
+      await Inventory.updateMany({ productId: product._id }, invSync);
+    }
     if (req.body.sellingPricePaise && req.body.sellingPricePaise < oldPrice) {
-      await Inventory.updateMany({ productId: product._id }, { sellingPricePaise: req.body.sellingPricePaise });
       await triggerPriceDropAlerts(String(product._id), req.body.sellingPricePaise);
     }
     res.json({ success: true, data: product });
@@ -487,7 +500,13 @@ router.patch(
   '/coupons/:id',
   authorize('SUPER_ADMIN', 'ADMIN'),
   asyncHandler(async (req, res) => {
-    const coupon = await Coupon.findByIdAndUpdate(req.params.id, { isActive: req.body.isActive }, { new: true }).lean();
+    const allowed: Record<string, unknown> = {};
+    for (const k of ['description', 'minOrderPaise', 'maxDiscountPaise', 'usageLimit', 'perUserLimit', 'isActive']) {
+      if (req.body[k] !== undefined) allowed[k] = req.body[k];
+    }
+    if (req.body.expiresAt !== undefined) allowed.expiresAt = new Date(req.body.expiresAt);
+    const coupon = await Coupon.findByIdAndUpdate(req.params.id, allowed, { new: true }).lean();
+    if (!coupon) throw new AppError('Coupon not found', 404);
     res.json({ success: true, data: coupon });
   })
 );
@@ -501,7 +520,19 @@ router.post(
   '/zones',
   authorize('SUPER_ADMIN', 'ADMIN'),
   asyncHandler(async (req, res) => {
-    const zone = await DeliveryZone.create(req.body);
+    const { storeId, ...zoneData } = req.body;
+    const cleanPincodes = Array.isArray(zoneData.pincodes)
+      ? zoneData.pincodes.map((p: unknown) => String(p).trim()).filter(Boolean)
+      : [];
+    const zone = await DeliveryZone.create({
+      ...zoneData,
+      pincodes: cleanPincodes,
+    });
+    if (storeId && cleanPincodes.length) {
+      await Store.findByIdAndUpdate(storeId, {
+        $addToSet: { serviceablePincodes: { $each: cleanPincodes } },
+      });
+    }
     res.status(201).json({ success: true, data: zone });
   })
 );
@@ -511,11 +542,16 @@ router.patch(
   authorize('SUPER_ADMIN', 'ADMIN'),
   asyncHandler(async (req, res) => {
     const allowed: Record<string, unknown> = {};
-    for (const k of ['name', 'pincodes', 'radiusKm', 'baseDeliveryFeePaise', 'freeDeliveryThresholdPaise', 'platformFeePaise', 'surgeMultiplier', 'isActive']) {
+    for (const k of ['name', 'city', 'state', 'pincodes', 'radiusKm', 'baseDeliveryFeePaise', 'freeDeliveryThresholdPaise', 'platformFeePaise', 'surgeMultiplier', 'isActive']) {
       if (req.body[k] !== undefined) allowed[k] = req.body[k];
     }
     const zone = await DeliveryZone.findByIdAndUpdate(req.params.id, allowed, { new: true }).lean();
     if (!zone) throw new AppError('Delivery zone not found', 404);
+    if (req.body.storeId && zone.pincodes?.length) {
+      await Store.findByIdAndUpdate(req.body.storeId, {
+        $addToSet: { serviceablePincodes: { $each: zone.pincodes } },
+      });
+    }
     res.json({ success: true, data: zone });
   })
 );
@@ -785,12 +821,13 @@ router.post(
   asyncHandler(async (req, res) => {
     const riderId = String(req.body.riderId || '');
     if (!riderId) throw new AppError('riderId is required', 400);
-    const [order, rider] = await Promise.all([
+    const [order, rider, cfg] = await Promise.all([
       Order.findById(req.params.id),
-      User.findOne({ _id: riderId, role: 'DELIVERY_PARTNER', isActive: true }),
+      User.findOne({ _id: riderId, role: 'DELIVERY_PARTNER', isActive: true, 'riderProfile.verificationStatus': 'VERIFIED' }),
+      PlatformConfig.findOne({ key: 'global' }).lean(),
     ]);
     if (!order) throw new AppError('Order not found', 404);
-    if (!rider) throw new AppError('Active delivery partner not found', 404);
+    if (!rider) throw new AppError('Verified active delivery partner not found', 404);
 
     order.deliveryPartnerId = rider._id as any;
     if (['PAYMENT_CONFIRMED', 'ACCEPTED', 'PICKING', 'PACKED'].includes(order.status)) {
@@ -805,6 +842,10 @@ router.post(
     }
     await order.save();
 
+    const basePayout = cfg?.riderBasePayoutPaise ?? 3500;
+    const perKm = cfg?.riderPerKmPaise ?? 800;
+    const computedPayout = basePayout + Math.round((order.distanceKm || 0) * perKm);
+
     await Delivery.findOneAndUpdate(
       { orderId: order._id },
       {
@@ -814,10 +855,24 @@ router.post(
         deliveryPartnerId: rider._id,
         status: 'ACCEPTED',
         acceptedAt: new Date(),
-        payoutPaise: 3500,
+        payoutPaise: computedPayout,
       },
       { upsert: true, new: true }
     );
+
+    const assignPayload = {
+      orderId: String(order._id),
+      orderNumber: order.orderNumber,
+      storeId: String(order.storeId),
+      deliveryPartnerId: String(rider._id),
+      status: order.status,
+      timestamp: new Date().toISOString(),
+    };
+    emitToOrder(String(order._id), 'order:updated', assignPayload);
+    emitToUser(String(order.customerId), 'order:updated', assignPayload);
+    emitToStore(String(order.storeId), 'order:updated', assignPayload);
+    emitToUser(String(rider._id), 'order:updated', assignPayload);
+    emitToAdmin('order:updated', assignPayload);
 
     await createNotification({
       userId: String(rider._id),

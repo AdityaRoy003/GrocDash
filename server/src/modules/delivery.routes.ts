@@ -18,9 +18,9 @@ import {
 } from '../models/index.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { AppError, asyncHandler } from '../utils/helpers.js';
+import { AppError, asyncHandler, haversineDistanceKm } from '../utils/helpers.js';
 import { transitionOrderStatus } from './order.routes.js';
-import { emitToOrder, emitToAdmin } from '../sockets/index.js';
+import { emitToOrder, emitToAdmin, emitToStore } from '../sockets/index.js';
 import { createNotification, writeAuditLog } from '../services/notification.service.js';
 
 const router = Router();
@@ -131,6 +131,15 @@ router.get(
       ? Math.max(0, Math.round((Date.now() - new Date(currentShift.startedAt).getTime()) / 60000))
       : 0;
     const dailyTarget = incentives[0] || null;
+    const locUpdatedAt = user?.riderProfile?.currentLocation?.updatedAt
+      ? new Date(user.riderProfile.currentLocation.updatedAt)
+      : null;
+    const gpsAgeSeconds = locUpdatedAt ? Math.max(0, Math.round((Date.now() - locUpdatedAt.getTime()) / 1000)) : null;
+    const gpsHealth = {
+      status: gpsAgeSeconds === null ? 'MISSING' : gpsAgeSeconds <= 300 ? 'FRESH' : 'STALE',
+      lastUpdatedAt: locUpdatedAt ? locUpdatedAt.toISOString() : null,
+      ageSeconds: gpsAgeSeconds,
+    };
 
     res.json({
       success: true,
@@ -138,6 +147,7 @@ router.get(
         user,
         availabilityStatus: currentShift?.status || (user?.riderProfile?.isOnline ? 'ONLINE' : 'OFFLINE'),
         onlineDurationMinutes,
+        gpsHealth,
         activeDeliveries,
         offeredCount,
         todayEarningsPaise,
@@ -196,6 +206,13 @@ router.patch(
 
     const isOnline = requestedState === 'ONLINE';
     await User.findByIdAndUpdate(riderId, { 'riderProfile.isOnline': isOnline });
+    emitToAdmin('rider:status_changed', {
+      riderId,
+      name: req.user!.name,
+      status: requestedState,
+      isOnline,
+      timestamp: new Date().toISOString(),
+    });
 
     res.json({ success: true, data: { isOnline, status: requestedState } });
   })
@@ -445,7 +462,46 @@ router.post(
       throw new AppError('Go online before sharing live location', 400);
     }
 
-    const { lat, lng, heading, orderId } = req.body;
+    const { lat, lng, heading, orderId, accuracyMeters } = req.body;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      throw new AppError('Invalid GPS coordinates supplied.', 400);
+    }
+
+    // Cross-city GPS sanity check when updating location against an active order
+    if (orderId) {
+      const orderCheck = await Order.findById(orderId).populate('storeId', 'location name').select('storeId address.location orderNumber').lean();
+      if (orderCheck) {
+        const storeLoc = (orderCheck.storeId as any)?.location;
+        const destLoc = orderCheck.address?.location;
+        const distStore = storeLoc ? haversineDistanceKm({ lat, lng }, storeLoc) : 0;
+        const distDest = destLoc ? haversineDistanceKm({ lat, lng }, destLoc) : 0;
+        const MAX_VALID_RADIUS_KM = 80;
+        if (storeLoc && destLoc && distStore > MAX_VALID_RADIUS_KM && distDest > MAX_VALID_RADIUS_KM) {
+          emitToAdmin('rider:location_warning', {
+            riderId: req.user!.userId,
+            riderName: req.user!.name,
+            orderId,
+            orderNumber: orderCheck.orderNumber,
+            distanceFromStoreKm: Math.round(distStore),
+            distanceFromCustomerKm: Math.round(distDest),
+            timestamp: new Date().toISOString(),
+          });
+          await writeAuditLog({
+            actorId: req.user!.userId,
+            actorRole: 'DELIVERY_PARTNER',
+            action: 'RIDER_GPS_MISMATCH',
+            entity: 'Order',
+            entityId: orderId,
+            metadata: { lat, lng, distStoreKm: Math.round(distStore), distDestKm: Math.round(distDest) },
+          });
+          throw new AppError(
+            `GPS coordinates appear outside the active service city (~${Math.round(distStore)} km from store). Please refresh GPS.`,
+            422
+          );
+        }
+      }
+    }
+
     await User.findByIdAndUpdate(req.user!.userId, {
       'riderProfile.currentLocation': { lat, lng, updatedAt: new Date() },
     });
@@ -460,16 +516,19 @@ router.post(
           location: { lat, lng },
           heading,
         });
-        emitToOrder(orderId, 'delivery:location', {
+        const locPayload = {
           orderId,
           deliveryId: String(delivery._id),
           location: { lat, lng },
           heading,
+          accuracyMeters: typeof accuracyMeters === 'number' ? Math.round(accuracyMeters) : undefined,
           timestamp: new Date().toISOString(),
-        });
+        };
+        emitToOrder(orderId, 'delivery:location', locPayload);
+        emitToAdmin('rider:location_updated', { ...locPayload, riderId: req.user!.userId });
       }
     }
-    res.json({ success: true, data: { updated: true } });
+    res.json({ success: true, data: { updated: true, updatedAt: new Date().toISOString() } });
   })
 );
 
@@ -529,6 +588,20 @@ router.post(
       $unset: { 'riderProfile.activeOrderId': '' },
     });
     await Store.findByIdAndUpdate(order.storeId, { $inc: { currentActiveOrders: -1 } });
+    emitToStore(String(order.storeId), 'order:updated', {
+      orderId: String(order._id),
+      orderNumber: order.orderNumber,
+      status: 'DELIVERED',
+      timestamp: new Date().toISOString(),
+    });
+    await writeAuditLog({
+      actorId: req.user!.userId,
+      actorRole: 'DELIVERY_PARTNER',
+      action: 'DELIVERY_COMPLETED',
+      entity: 'Order',
+      entityId: String(order._id),
+      metadata: { orderNumber: order.orderNumber, earnedPaise: totalEarned },
+    });
 
     await createNotification({
       userId: String(order.customerId),
