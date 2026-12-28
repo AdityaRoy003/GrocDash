@@ -81,7 +81,9 @@ export const checkoutSchema = z.object({
   addressId: z.string().min(1, 'Delivery address is required'),
   paymentMethod: z.enum(['RAZORPAY', 'UPI', 'CARD', 'NETBANKING', 'WALLET', 'COD']),
   deliveryInstructions: z.string().trim().max(300).optional(),
+  substitutionPreference: z.enum(['SIMILAR_BRAND', 'SAME_TYPE', 'SAME_OR_LARGER', 'LOWER_PRICE', 'NO_SUBSTITUTION']).optional(),
   scheduledSlot: z.string().trim().max(80).optional(),
+  tipPaise: z.number().int().min(0).max(50000).optional(),
   couponCode: z.string().trim().max(32).optional(),
   idempotencyKey: z.string().min(8).max(120).optional(),
 });

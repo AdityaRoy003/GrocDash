@@ -22,10 +22,10 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Input, Modal, Select, Skeleton } from '@grocdash/ui';
-import { formatINR, type PaymentMethod } from '@grocdash/shared-types';
+import { formatINR, SUBSTITUTION_PREFERENCES, SUBSTITUTION_PREFERENCE_LABELS, type PaymentMethod } from '@grocdash/shared-types';
 import { api, isDemoMode } from '../lib/api';
 import { clearGuestCart, setGuestItemQty, toCartSummaryDTO } from '../lib/guestCart';
-import { pushToast, setCart, type RootState } from '../store';
+import { pushToast, setCart, setUser, type RootState } from '../store';
 
 const GrocDashMascot3D = React.lazy(() =>
   import('../components/three/GrocDash3D').then((m) => ({ default: m.GrocDashMascot3D }))
@@ -180,6 +180,7 @@ export function CartPage() {
         paymentMethod,
         deliveryInstructions: combinedNote || undefined,
         scheduledSlot: deliverySlot,
+        substitutionPreference: user.substitutionPreference || 'SIMILAR_BRAND',
         tipPaise,
         idempotencyKey: idempotencyKeyRef.current,
       });
@@ -656,6 +657,25 @@ export function CartPage() {
                       </button>
                     ))}
                   </div>
+                </div>
+                <div className="pt-2 border-t border-[#123C2A]/8">
+                  <Select
+                    label="If an item is unavailable"
+                    value={user.substitutionPreference || 'SIMILAR_BRAND'}
+                    onChange={async (val) => {
+                      try {
+                        const res = await api.patch<any>('/auth/me', { substitutionPreference: val });
+                        dispatch(setUser(res.data));
+                        dispatch(pushToast({ message: 'Substitution preference updated' }));
+                      } catch (err: any) {
+                        dispatch(pushToast({ message: err.message || 'Could not update preference', tone: 'error' }));
+                      }
+                    }}
+                    options={SUBSTITUTION_PREFERENCES.map((pref) => ({
+                      value: pref,
+                      label: SUBSTITUTION_PREFERENCE_LABELS[pref],
+                    }))}
+                  />
                 </div>
               </Card>
             )}

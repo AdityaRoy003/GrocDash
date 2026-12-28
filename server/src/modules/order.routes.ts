@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { ORDER_ALLOWED_TRANSITIONS, type OrderStatus } from '@grocdash/shared-types';
+import { ORDER_ALLOWED_TRANSITIONS, SUBSTITUTION_PREFERENCES, type OrderStatus } from '@grocdash/shared-types';
 import { checkoutSchema, verifyPaymentSchema } from '@grocdash/validation';
 import {
   Order,
@@ -139,6 +139,12 @@ router.post(
       }
     }
 
+    const customerDoc = await User.findById(userId).select('substitutionPreference').lean();
+    const rawSubPref = req.body?.substitutionPreference || customerDoc?.substitutionPreference || 'SIMILAR_BRAND';
+    const substitutionPreference = (SUBSTITUTION_PREFERENCES as readonly string[]).includes(rawSubPref)
+      ? rawSubPref
+      : 'SIMILAR_BRAND';
+
     const deliveryFeePaise =
       cartSummary.subtotalPaise >= resolved.pricingConfig.freeDeliveryThresholdPaise
         ? 0
@@ -252,6 +258,7 @@ router.post(
             },
             couponCode: appliedCouponCode,
             deliveryInstructions,
+            substitutionPreference,
             scheduledSlot,
             deliveryOtp,
             estimatedDeliveryAt,

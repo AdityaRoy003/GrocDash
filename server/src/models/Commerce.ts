@@ -5,12 +5,14 @@ import {
   PAYMENT_STATUSES,
   DELIVERY_STATUSES,
   ADDRESS_LABELS,
+  SUBSTITUTION_PREFERENCES,
   USER_ROLES,
   type OrderStatus,
   type PaymentMethod,
   type PaymentStatus,
   type DeliveryStatus,
   type AddressLabel,
+  type SubstitutionPreference,
   type UserRole,
 } from '@grocdash/shared-types';
 
@@ -102,6 +104,7 @@ export interface IOrder {
   };
   couponCode?: string;
   deliveryInstructions?: string;
+  substitutionPreference?: SubstitutionPreference;
   scheduledSlot?: string;
   deliveryOtp: string;
   estimatedDeliveryAt?: Date;
@@ -177,6 +180,7 @@ const OrderSchema = new Schema<IOrder>(
     },
     couponCode: String,
     deliveryInstructions: String,
+    substitutionPreference: { type: String, enum: SUBSTITUTION_PREFERENCES, default: 'SIMILAR_BRAND' },
     scheduledSlot: String,
     deliveryOtp: { type: String, required: true },
     estimatedDeliveryAt: Date,

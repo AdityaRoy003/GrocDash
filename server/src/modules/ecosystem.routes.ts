@@ -365,6 +365,60 @@ router.post(
   })
 );
 
+router.get(
+  '/shopping-lists/:id/estimate',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const list = await ShoppingList.findOne({ _id: req.params.id, userId: req.user!.userId }).lean();
+    if (!list) throw new AppError('Shopping list not found', 404);
+    const storeId = typeof req.query.storeId === 'string' ? req.query.storeId : undefined;
+    const store = storeId
+      ? await Store.findById(storeId).lean()
+      : await Store.findOne({ isActive: true, verificationStatus: 'VERIFIED' }).lean();
+
+    let estimatedTotalPaise = 0;
+    let availableCount = 0;
+    const items = [];
+    for (const it of list.items) {
+      let product: any = it.productId ? await Product.findById(it.productId).lean() : null;
+      if (!product) {
+        product = await Product.findOne({ isActive: true, name: new RegExp(escapeRegex(it.name), 'i') }).lean();
+      }
+      const sku = it.variantSku || product?.variants?.[0]?.sku;
+      const inv =
+        product && sku && store
+          ? await Inventory.findOne({ storeId: store._id, productId: product._id, variantSku: sku, isAvailable: true }).lean()
+          : null;
+      const inStock = Boolean(inv && inv.availableQty >= it.quantity);
+      const unitPricePaise = inv?.sellingPricePaise ?? product?.variants?.[0]?.sellingPricePaise ?? 0;
+      if (inStock) {
+        availableCount += 1;
+        estimatedTotalPaise += unitPricePaise * it.quantity;
+      }
+      items.push({
+        name: it.name,
+        quantity: it.quantity,
+        matchedName: product?.name || null,
+        unitPricePaise,
+        inStock,
+        missing: !product || !inStock,
+      });
+    }
+    res.json({
+      success: true,
+      data: {
+        listId: String(list._id),
+        name: list.name,
+        storeName: store?.name,
+        availableCount,
+        missingCount: items.length - availableCount,
+        estimatedTotalPaise,
+        items,
+      },
+    });
+  })
+);
+
 // ==================== MODULE 3: HINDI / HINGLISH / ENGLISH VOICE SHOPPING ====================
 const HINGLISH_QTY_MAP: Record<string, number> = {
   ek: 1, one: 1, 'एक': 1,

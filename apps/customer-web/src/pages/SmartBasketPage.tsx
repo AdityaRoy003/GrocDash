@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDispatch, useSelector } from 'react-redux';
-import { RefreshCw, ShoppingBag, CalendarClock, BellRing, Users, Sparkles, ArrowRight, Home } from 'lucide-react';
+import { RefreshCw, ShoppingBag, CalendarClock, BellRing, Users, Sparkles, ArrowRight, Home, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Skeleton } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
@@ -13,6 +13,7 @@ export function SmartBasketPage() {
   const user = useSelector((s: RootState) => s.auth.user);
   const storeId = useSelector((s: RootState) => s.location.storeId);
   const dispatch = useDispatch();
+  const qc = useQueryClient();
   const [tab, setTab] = useState<'essentials' | 'plans' | 'groups'>(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
     if (t === 'groups') return 'groups';
@@ -30,6 +31,12 @@ export function SmartBasketPage() {
     queryKey: ['price-alerts'],
     enabled: Boolean(user) && tab === 'plans',
     queryFn: async () => (await api.get<any[]>('/price-alerts')).data,
+  });
+
+  const { data: stockAlerts } = useQuery({
+    queryKey: ['stock-alerts'],
+    enabled: Boolean(user) && tab === 'plans',
+    queryFn: async () => (await api.get<any[]>('/stock-alerts')).data,
   });
 
   const { data: groupCarts } = useQuery({
@@ -191,7 +198,56 @@ export function SmartBasketPage() {
                     <div className="font-bold text-[#17231B] truncate">{a.productId?.name}</div>
                     <div className="text-[#778078]">Target: {formatINR(a.targetPricePaise)} • Current: {formatINR(a.productId?.sellingPricePaise || 0)}</div>
                   </div>
-                  <Badge tone={a.isTriggered ? 'lime' : 'amber'}>{a.isTriggered ? 'Price Dropped!' : 'Watching'}</Badge>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Badge tone={a.isTriggered ? 'lime' : 'amber'}>{a.isTriggered ? 'Price Dropped!' : 'Watching'}</Badge>
+                    <button
+                      type="button"
+                      aria-label="Remove price alert"
+                      onClick={async () => {
+                        await api.delete(`/price-alerts/${a._id}`);
+                        qc.invalidateQueries({ queryKey: ['price-alerts'] });
+                        dispatch(pushToast({ message: 'Price alert removed', tone: 'info' }));
+                      }}
+                      className="h-7 w-7 rounded-lg hover:bg-red-50 text-[#778078] hover:text-red-600 flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </Card>
+
+          <Card className="p-4 sm:p-5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-extrabold text-[#123C2A] text-sm flex items-center gap-1.5">
+                <BellRing className="w-4 h-4" /> Back-in-Stock Alerts
+              </h2>
+            </div>
+            {!stockAlerts?.length ? (
+              <p className="text-xs text-[#778078] py-6 text-center">No back-in-stock alerts yet. Tap &ldquo;Notify&rdquo; on any out-of-stock item.</p>
+            ) : (
+              stockAlerts.map((s: any) => (
+                <div key={s._id} className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#F5F7F3] text-xs">
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#17231B] truncate">{s.productId?.name || 'Product'}</div>
+                    <div className="text-[#778078]">SKU: {s.variantSku}</div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Badge tone={s.notifiedAt ? 'lime' : 'neutral'}>{s.notifiedAt ? 'Notified' : 'Waiting'}</Badge>
+                    <button
+                      type="button"
+                      aria-label="Remove stock alert"
+                      onClick={async () => {
+                        await api.delete(`/stock-alerts/${s._id}`);
+                        qc.invalidateQueries({ queryKey: ['stock-alerts'] });
+                        dispatch(pushToast({ message: 'Back-in-stock alert removed', tone: 'info' }));
+                      }}
+                      className="h-7 w-7 rounded-lg hover:bg-red-50 text-[#778078] hover:text-red-600 flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))
             )}

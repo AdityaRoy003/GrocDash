@@ -33,37 +33,80 @@ import {
 import { GrocDashLogo, Button, Modal, Badge, Input } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import type { RootState } from '../store';
-import { pushToast, removeToast, setLocation, setLocationModal } from '../store';
+import { pushToast, removeToast, setCart, setLocation, setLocationModal } from '../store';
 import { api, APP_URLS, getSocket } from '../lib/api';
 import { AIOrbMini } from './three/AIOrb3D';
 import { AIAssistantPopup } from './AIAssistantPopup';
 
 function LocationModal() {
   const dispatch = useDispatch();
+  const qc = useQueryClient();
   const open = useSelector((s: RootState) => s.ui.locationModalOpen);
   const current = useSelector((s: RootState) => s.location);
+  const user = useSelector((s: RootState) => s.auth.user);
   const [pincode, setPincode] = useState(current.pincode);
   const [checking, setChecking] = useState(false);
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<any>(current.eta || null);
 
-  async function checkPincode(code: string, lat?: number, lng?: number) {
+  const { data: savedAddresses } = useQuery({
+    queryKey: ['addresses'],
+    enabled: open && Boolean(user),
+    queryFn: async () => (await api.get<any[]>('/auth/addresses')).data,
+  });
+
+  async function refreshLocationDependentData(storeId?: string) {
+    qc.invalidateQueries({ queryKey: ['home'] });
+    qc.invalidateQueries({ queryKey: ['products'] });
+    qc.invalidateQueries({ queryKey: ['combos'] });
+    qc.invalidateQueries({ queryKey: ['smart-basket'] });
+    if (user) {
+      try {
+        const cartRes = await api.get<any>(`/cart${storeId ? `?storeId=${storeId}` : ''}`);
+        dispatch(setCart(cartRes.data));
+      } catch {
+        qc.invalidateQueries({ queryKey: ['cart'] });
+      }
+    }
+  }
+
+  async function checkPincode(code: string, lat?: number, lng?: number, preferredStoreId?: string, labelOverride?: string) {
     setChecking(true);
     try {
-      const qs = lat && lng ? `lat=${lat}&lng=${lng}&pincode=${code}` : `pincode=${code}`;
-      const res = await api.get<any>(`/location/check?${qs}`);
+      const parts: string[] = [`pincode=${encodeURIComponent(code)}`];
+      if (lat !== undefined && lng !== undefined) {
+        parts.push(`lat=${lat}`, `lng=${lng}`);
+      }
+      if (preferredStoreId) {
+        parts.push(`preferredStoreId=${encodeURIComponent(preferredStoreId)}`);
+      }
+      const res = await api.get<any>(`/location/check?${parts.join('&')}`);
       setResult(res.data);
       if (res.data.serviceable) {
         dispatch(
           setLocation({
-            label: res.data.zoneName || `${code}, ${res.data.city || 'Bengaluru'}`,
+            label: labelOverride || res.data.zoneName || `${code}, ${res.data.city || 'Bengaluru'}`,
             pincode: code,
-            lat: lat ?? 12.9762,
-            lng: lng ?? 77.6485,
+            lat: lat ?? current.lat ?? 12.9762,
+            lng: lng ?? current.lng ?? 77.6485,
             storeId: res.data.storeId,
             eta: res.data,
           })
         );
+        await refreshLocationDependentData(res.data.storeId);
         dispatch(pushToast({ message: `Delivering from ${res.data.storeName}`, tone: 'success' }));
+      } else {
+        // Persist unserviceable state explicitly so UI never displays a stale delivery promise
+        dispatch(
+          setLocation({
+            label: labelOverride || `${code} (Not serviceable)`,
+            pincode: code,
+            lat: lat ?? current.lat ?? 12.9762,
+            lng: lng ?? current.lng ?? 77.6485,
+            storeId: undefined,
+            eta: { ...res.data, serviceable: false },
+          })
+        );
+        await refreshLocationDependentData(undefined);
       }
     } catch (err: any) {
       dispatch(pushToast({ message: err.message || 'Location check failed', tone: 'error' }));
@@ -83,12 +126,50 @@ function LocationModal() {
     );
   }
 
+  const eligibleStores: any[] = result?.eligibleStores || [];
+
   return (
     <Modal open={open} onClose={() => dispatch(setLocationModal(false))} title="Choose delivery location" description="ETAs are calculated from real store prep time, distance, and rider availability.">
       <div className="space-y-4">
         <Button variant="outline" className="w-full justify-center" onClick={handleGps} loading={checking}>
           <Crosshair className="w-4 h-4 text-[#123C2A]" /> Detect my GPS location
         </Button>
+
+        {/* Saved Customer Addresses */}
+        {savedAddresses && savedAddresses.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#778078]">Saved addresses</div>
+            <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+              {savedAddresses.map((addr: any) => (
+                <button
+                  key={addr._id}
+                  type="button"
+                  onClick={() => {
+                    setPincode(addr.pincode);
+                    checkPincode(
+                      addr.pincode,
+                      addr.location?.lat,
+                      addr.location?.lng,
+                      undefined,
+                      `${addr.label}: ${addr.line1.split(',')[0]}`
+                    );
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl border border-[#123C2A]/10 bg-[#F4F6F1]/70 hover:bg-[#A8E64C]/20 flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#123C2A] flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span>{addr.label}</span>
+                      {addr.isDefault && <Badge tone="lime">Default</Badge>}
+                    </div>
+                    <div className="text-[11px] text-[#556058] truncate">{addr.line1}, {addr.city} — {addr.pincode}</div>
+                  </div>
+                  <span className="text-[10px] font-extrabold text-[#123C2A] shrink-0">Use</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="flex gap-2">
           <Input
@@ -128,12 +209,51 @@ function LocationModal() {
               <div className="space-y-1">
                 <div className="font-bold text-[#123C2A]">Serviceable! Store assigned: {result.storeName}</div>
                 <div className="text-xs text-[#18251C]/80">
-                  Estimated delivery: <strong>{result.estimatedMinutesMin}–{result.estimatedMinutesMax} mins</strong> ({result.distanceKm} km away • Prep {result.prepMinutes}m + Travel {result.travelMinutes}m • {result.availableRiders} riders online)
+                  Estimated delivery: <strong>{result.estimatedMinutesMin}–{result.estimatedMinutesMax} mins</strong> ({Number(result.distanceKm || 0).toFixed(1)} km away • Prep {result.prepMinutes}m + Travel {result.travelMinutes}m • {result.availableRiders} riders online)
                 </div>
+                {result.pricing && (
+                  <div className="text-[11px] text-[#123C2A]/80 font-semibold pt-0.5">
+                    Delivery fee: {formatINR(result.pricing.deliveryFeePaise)} (Free above {formatINR(result.pricing.freeDeliveryThresholdPaise)})
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="text-red-700 font-medium">{result.reason || 'Area not serviceable yet.'}</div>
+              <div className="text-red-700 font-medium text-xs">
+                {result.reason || 'This address is currently outside our active delivery zones.'} No delivery promise is shown until a serviceable address is selected.
+              </div>
             )}
+          </div>
+        )}
+
+        {/* Store Selection when multiple verified stores serve the address */}
+        {eligibleStores.length > 1 && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#778078]">Choose serving store ({eligibleStores.length} available)</div>
+            <div className="space-y-1.5">
+              {eligibleStores.map((st: any) => {
+                const active = current.storeId === st._id;
+                return (
+                  <button
+                    key={st._id}
+                    type="button"
+                    onClick={() => checkPincode(pincode, current.lat, current.lng, st._id, current.label)}
+                    className={`w-full text-left px-3 py-2.5 rounded-xl border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                      active ? 'bg-[#123C2A] text-white border-[#123C2A]' : 'bg-white border-[#123C2A]/12 hover:bg-[#F4F6F1]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold truncate">{st.name}</div>
+                      <div className={`text-[11px] ${active ? 'text-white/75' : 'text-[#778078]'}`}>
+                        {st.distanceKm} km • Prep {st.prepTimeMinutes}m • {st.availableRiders} riders online
+                      </div>
+                    </div>
+                    <Badge tone={active ? 'lime' : 'green'}>
+                      {st.estimatedMinutesMin}–{st.estimatedMinutesMax}m
+                    </Badge>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -697,8 +817,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const etaText = location.eta?.serviceable
-    ? `${location.eta.estimatedMinutesMin}–${location.eta.estimatedMinutesMax} mins`
+  const etaText = location.eta
+    ? location.eta.serviceable
+      ? `${location.eta.estimatedMinutesMin}–${location.eta.estimatedMinutesMax} mins`
+      : 'Not serviceable'
     : 'Set location';
 
   return (

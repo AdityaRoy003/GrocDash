@@ -229,6 +229,19 @@ const PriceAlertSchema = new Schema(
 );
 PriceAlertSchema.index({ userId: 1, productId: 1 }, { unique: true });
 
+const StockAlertSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    productId: { type: Schema.Types.ObjectId, ref: 'Product', required: true, index: true },
+    variantSku: { type: String, required: true },
+    storeId: { type: Schema.Types.ObjectId, ref: 'Store' },
+    isActive: { type: Boolean, default: true, index: true },
+    notifiedAt: Date,
+  },
+  { timestamps: true }
+);
+StockAlertSchema.index({ userId: 1, productId: 1, variantSku: 1 }, { unique: true });
+
 const AuditLogSchema = new Schema(
   {
     actorId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
@@ -321,6 +334,7 @@ export const SupportTicket = mongoose.model('SupportTicket', SupportTicketSchema
 export const AIConversation = mongoose.model('AIConversation', AIConversationSchema);
 export const AIRecommendation = mongoose.model('AIRecommendation', AIRecommendationSchema);
 export const PriceAlert = mongoose.model('PriceAlert', PriceAlertSchema);
+export const StockAlert = mongoose.model('StockAlert', StockAlertSchema);
 export const AuditLog = mongoose.model('AuditLog', AuditLogSchema);
 export const Recipe = mongoose.model('Recipe', RecipeSchema);
 export const WebhookEvent = mongoose.model('WebhookEvent', WebhookEventSchema);

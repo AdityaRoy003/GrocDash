@@ -1,6 +1,6 @@
 import React, { Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDispatch, useSelector } from 'react-redux';
 import { motion } from 'framer-motion';
 import {
@@ -20,6 +20,13 @@ import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
 import { pushToast, setLocation, type RootState } from '../store';
 import { ProductCard } from '../components/ProductCard';
+import {
+  LiveOrderBanner,
+  SmartCombosSection,
+  SmartShoppingHubSection,
+  RecentlyViewedRail,
+  TrustTransparencyStrip,
+} from '../components/HomeIntelligenceSections';
 
 const HeroScooterScene = React.lazy(() =>
   import('../components/landing/Landing3D').then((m) => ({ default: m.HeroScooterScene }))
@@ -30,6 +37,7 @@ const Product3DShowcase = React.lazy(() =>
 
 export function HomePage() {
   const dispatch = useDispatch();
+  const qc = useQueryClient();
   const user = useSelector((s: RootState) => s.auth.user);
   const location = useSelector((s: RootState) => s.location);
   const [selected3D, setSelected3D] = useState<any>(null);
@@ -62,8 +70,10 @@ export function HomePage() {
           </div>
           <div className="text-[11px] text-[#A8E64C] font-semibold flex items-center gap-1 truncate">
             <Clock className="w-3 h-3 shrink-0" />
-            {location.eta?.serviceable
-              ? `Est. ${location.eta.estimatedMinutesMin}–${location.eta.estimatedMinutesMax} mins • ${location.eta.storeName}`
+            {location.eta
+              ? location.eta.serviceable
+                ? `Est. ${location.eta.estimatedMinutesMin}–${location.eta.estimatedMinutesMax} mins • ${location.eta.storeName}`
+                : 'Address outside delivery zone'
               : 'Live local store stock'}
           </div>
         </div>
@@ -81,8 +91,10 @@ export function HomePage() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#A8E64C] text-[#123C2A] text-[11px] font-extrabold">
                 <Clock className="w-3.5 h-3.5" />
-                {location.eta?.serviceable
-                  ? `Est. ${location.eta.estimatedMinutesMin}–${location.eta.estimatedMinutesMax} mins • ${location.eta.storeName}`
+                {location.eta
+                  ? location.eta.serviceable
+                    ? `Est. ${location.eta.estimatedMinutesMin}–${location.eta.estimatedMinutesMax} mins • ${location.eta.storeName}`
+                    : 'Address not serviceable — update location'
                   : 'Honest Store-Based ETAs'}
               </span>
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-white text-[11px] font-semibold">
@@ -135,6 +147,9 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Live Active Order Tracking Banner (hidden automatically if no active order) */}
+      <LiveOrderBanner />
 
       {/* Shop by Category — Horizontal scroll rail on mobile */}
       <section>
@@ -202,24 +217,47 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Innovation Feature Strip (placed cleanly below Bestsellers) */}
-      <section className="flex overflow-x-auto no-scrollbar gap-3 pb-1 md:grid md:grid-cols-3 md:gap-4 md:overflow-visible">
-        <Link to="/ai-shopping" className="shrink-0 w-[240px] md:w-auto rounded-3xl bg-gradient-to-br from-[#A8E64C] to-[#82c928] p-5 text-[#123C2A] hover:shadow-lg transition-shadow">
-          <Sparkles className="w-6 h-6 mb-2" />
-          <h3 className="text-base font-extrabold">AI Budget Assistant</h3>
-          <p className="text-xs mt-1 text-[#123C2A]/80">Weekly baskets under your budget from live stock.</p>
-        </Link>
-        <Link to="/smart-basket" className="shrink-0 w-[240px] md:w-auto rounded-3xl bg-gradient-to-br from-[#123C2A] to-[#1e5c41] p-5 text-white hover:shadow-lg transition-shadow">
-          <RefreshCw className="w-6 h-6 text-[#A8E64C] mb-2" />
-          <h3 className="text-base font-extrabold">Smart Basket</h3>
-          <p className="text-xs mt-1 text-white/75">Predicts refills from your real order history.</p>
-        </Link>
-        <Link to="/group-cart" className="shrink-0 w-[240px] md:w-auto rounded-3xl bg-gradient-to-br from-[#FFB84D] to-[#f29f24] p-5 text-[#18251C] hover:shadow-lg transition-shadow">
-          <Users className="w-6 h-6 mb-2" />
-          <h3 className="text-base font-extrabold">Group Cart</h3>
-          <p className="text-xs mt-1 text-[#18251C]/80">Shop together live with family or flatmates.</p>
-        </Link>
-      </section>
+      {/* Innovation: Unified Smart Shopping Hub (reuses Smart Basket, AI Shop, Group Cart, Budget Tracker) */}
+      <SmartShoppingHubSection />
+
+      {/* Personalized For You (derived strictly from real order history & categories) */}
+      {(data?.recommendations?.length > 0 || data?.favoriteBrands?.length > 0) && (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg sm:text-xl font-extrabold text-[#18251C]">Recommended for you</h2>
+              <p className="text-xs text-[#778078]">Picked strictly from categories in your real order history</p>
+            </div>
+            <Link to="/profile" className="text-xs font-bold text-[#123C2A] hover:underline">Manage preferences</Link>
+          </div>
+          {data?.favoriteBrands?.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#778078] shrink-0">Your brands:</span>
+              {data.favoriteBrands.map((b: any) => (
+                <Link
+                  key={b.slug}
+                  to={`/catalog?brand=${b.slug}`}
+                  className="px-3 py-1 rounded-full bg-white border border-[#123C2A]/12 text-[11px] font-bold text-[#123C2A] hover:bg-[#A8E64C]/25 shrink-0"
+                >
+                  {b.name}
+                </Link>
+              ))}
+            </div>
+          )}
+          {data?.recommendations?.length > 0 && (
+            <div className="flex overflow-x-auto no-scrollbar gap-3 pb-1 -mx-1 px-1 lg:grid lg:grid-cols-5 lg:gap-3.5 lg:overflow-visible">
+              {data.recommendations.slice(0, 5).map((p: any) => (
+                <div key={p._id} className="w-[46%] sm:w-[31%] shrink-0 lg:w-auto lg:shrink">
+                  <ProductCard product={p} />
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Smart Grocery Combos (validated against live store stock & verified MRP savings) */}
+      <SmartCombosSection />
 
       {/* Interactive 3D Product Showcase (desktop only — keeps mobile feed clean & fast!) */}
       {active3DItem && (
@@ -304,18 +342,34 @@ export function HomePage() {
                 <button
                   key={st._id}
                   type="button"
-                  onClick={() => {
-                    dispatch(
-                      setLocation({
-                        label: st.address?.city ? `${st.name.split('—')[1]?.trim() || st.address.city}` : st.name,
-                        pincode: st.address?.pincode || st.serviceablePincodes?.[0] || '560038',
-                        lat: st.location?.lat ?? 12.9762,
-                        lng: st.location?.lng ?? 77.6485,
-                        storeId: st._id,
-                        eta: location.eta,
-                      })
-                    );
-                    dispatch(pushToast({ message: `Browsing live stock from ${st.name}`, tone: 'info' }));
+                  onClick={async () => {
+                    const pin = st.address?.pincode || st.serviceablePincodes?.[0] || '560038';
+                    const lat = st.location?.lat ?? 12.9762;
+                    const lng = st.location?.lng ?? 77.6485;
+                    const label = st.address?.city ? `${st.name.split('—')[1]?.trim() || st.address.city}` : st.name;
+                    try {
+                      const res = await api.get<any>(
+                        `/location/check?pincode=${encodeURIComponent(pin)}&lat=${lat}&lng=${lng}&preferredStoreId=${encodeURIComponent(st._id)}`
+                      );
+                      dispatch(
+                        setLocation({
+                          label,
+                          pincode: pin,
+                          lat,
+                          lng,
+                          storeId: st._id,
+                          eta: res.data,
+                        })
+                      );
+                      qc.invalidateQueries({ queryKey: ['home'] });
+                      qc.invalidateQueries({ queryKey: ['products'] });
+                      qc.invalidateQueries({ queryKey: ['combos'] });
+                      qc.invalidateQueries({ queryKey: ['smart-basket'] });
+                      qc.invalidateQueries({ queryKey: ['cart'] });
+                      dispatch(pushToast({ message: `Browsing live stock from ${st.name}`, tone: 'info' }));
+                    } catch (err: any) {
+                      dispatch(pushToast({ message: err.message || 'Could not switch store', tone: 'error' }));
+                    }
                   }}
                   className={`w-[260px] shrink-0 md:w-auto text-left p-4 rounded-2xl border-2 transition-all cursor-pointer ${
                     selected
@@ -370,6 +424,28 @@ export function HomePage() {
           ))}
         </div>
       </section>
+      {/* New Arrivals */}
+      {data?.newArrivals?.length > 0 && (
+        <section>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-xl font-extrabold text-[#18251C]">New arrivals</h2>
+            <Link to="/catalog?sort=newest" className="text-xs font-bold text-[#123C2A] hover:underline">See all</Link>
+          </div>
+          <div className="flex overflow-x-auto no-scrollbar gap-3 pb-1 -mx-1 px-1 lg:grid lg:grid-cols-5 lg:gap-3.5 lg:overflow-visible">
+            {data.newArrivals.slice(0, 5).map((p: any) => (
+              <div key={p._id} className="w-[46%] sm:w-[31%] shrink-0 lg:w-auto lg:shrink">
+                <ProductCard product={p} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Recently Viewed (real client browsing history hydrated from live stock) */}
+      <RecentlyViewedRail />
+
+      {/* Trust & Transparency Strip */}
+      <TrustTransparencyStrip activeStore={data?.activeStore} />
     </div>
   );
 }

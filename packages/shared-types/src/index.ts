@@ -42,6 +42,23 @@ export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
 export const ADDRESS_LABELS = ['HOME', 'OFFICE', 'OTHER'] as const;
 export type AddressLabel = (typeof ADDRESS_LABELS)[number];
 
+export const SUBSTITUTION_PREFERENCES = [
+  'SIMILAR_BRAND',
+  'SAME_TYPE',
+  'SAME_OR_LARGER',
+  'LOWER_PRICE',
+  'NO_SUBSTITUTION',
+] as const;
+export type SubstitutionPreference = (typeof SUBSTITUTION_PREFERENCES)[number];
+
+export const SUBSTITUTION_PREFERENCE_LABELS: Record<SubstitutionPreference, string> = {
+  SIMILAR_BRAND: 'Similar brand (call/notify to confirm)',
+  SAME_TYPE: 'Same product type',
+  SAME_OR_LARGER: 'Same or larger pack size',
+  LOWER_PRICE: 'Lower-priced alternative',
+  NO_SUBSTITUTION: 'No substitution (refund item)',
+};
+
 export interface GeoPoint {
   lat: number;
   lng: number;
@@ -88,6 +105,7 @@ export interface AuthUser {
   isPhoneVerified: boolean;
   storeId?: string;
   dietaryPreferences?: string[];
+  substitutionPreference?: SubstitutionPreference;
   defaultAddressId?: string;
   walletBalancePaise?: number;
 }
@@ -266,6 +284,36 @@ export function rupeesToPaise(rupees: number): number {
 export function calcDiscountPercent(mrpPaise: number, sellingPricePaise: number): number {
   if (!mrpPaise || mrpPaise <= sellingPricePaise) return 0;
   return Math.round(((mrpPaise - sellingPricePaise) / mrpPaise) * 100);
+}
+
+/** Transparent price-per-unit calculation strictly from real variant weight/label & selling price. */
+export function formatUnitPrice(pricePaise: number, weightGrams?: number, unitLabel?: string): string | null {
+  if (!Number.isFinite(pricePaise) || pricePaise <= 0) return null;
+  const label = (unitLabel || '').toLowerCase().trim();
+  const isLiquid = /\b(ml|l|ltr|litre|liter)\b/.test(label);
+
+  let grams = Number.isFinite(weightGrams) && (weightGrams || 0) > 0 ? Number(weightGrams) : 0;
+  if (!grams && label) {
+    const m = label.match(/(\d+(?:\.\d+)?)\s*(kg|g|gm|gms|l|ltr|litre|liter|ml|pcs?|pc|pack|eggs?|dozen)/);
+    if (m) {
+      const val = parseFloat(m[1]);
+      const unit = m[2];
+      if (unit === 'kg' || unit === 'l' || unit === 'ltr' || unit === 'litre' || unit === 'liter') grams = val * 1000;
+      else if (unit === 'g' || unit === 'gm' || unit === 'gms' || unit === 'ml') grams = val;
+      else if (unit.startsWith('dozen') && val > 0) {
+        return `${formatINR(Math.round(pricePaise / (val * 12)), false)}/pc`;
+      } else if ((unit.startsWith('pc') || unit.startsWith('egg')) && val > 1) {
+        return `${formatINR(Math.round(pricePaise / val), false)}/pc`;
+      }
+    }
+  }
+  if (!grams || grams <= 0) return null;
+  if (grams >= 1000) {
+    const perBase = Math.round((pricePaise / grams) * 1000);
+    return `${formatINR(perBase)}/${isLiquid ? 'L' : 'kg'}`;
+  }
+  const per100 = Math.round((pricePaise / grams) * 100);
+  return `${formatINR(per100)}/${isLiquid ? '100ml' : '100g'}`;
 }
 
 export const ORDER_ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {

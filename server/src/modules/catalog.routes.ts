@@ -10,14 +10,16 @@ import {
   Review,
   Wishlist,
   PriceAlert,
+  StockAlert,
   Order,
   Recipe,
   DeliveryZone,
+  PlatformConfig,
   User,
 } from '../models/index.js';
 import { authenticate, optionalAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { AppError, asyncHandler, escapeRegex, parsePagination } from '../utils/helpers.js';
+import { AppError, asyncHandler, escapeRegex, haversineDistanceKm, parsePagination } from '../utils/helpers.js';
 import { resolveNearestServiceableStore } from '../services/eta.service.js';
 import { generateProductSvg } from '../services/assetSvg.js';
 
@@ -40,14 +42,52 @@ router.get(
     const lat = req.query.lat ? Number(req.query.lat) : undefined;
     const lng = req.query.lng ? Number(req.query.lng) : undefined;
     const pincode = typeof req.query.pincode === 'string' ? req.query.pincode.trim() : undefined;
+    const preferredStoreId = typeof req.query.preferredStoreId === 'string' ? req.query.preferredStoreId : undefined;
+    const point = Number.isFinite(lat) && Number.isFinite(lng) ? { lat: lat!, lng: lng! } : undefined;
 
     const resolved = await resolveNearestServiceableStore({
-      location: Number.isFinite(lat) && Number.isFinite(lng) ? { lat: lat!, lng: lng! } : undefined,
+      location: point,
       pincode,
+      preferredStoreId,
     });
     if (!resolved) {
-      return res.json({ success: true, data: { serviceable: false, reason: 'No active stores configured yet.' } });
+      return res.json({ success: true, data: { serviceable: false, reason: 'No active stores configured yet.', eligibleStores: [] } });
     }
+
+    // Compute all verified stores serving this location so customers can choose when >1 store serves them
+    const allStores = await Store.find({ isActive: true, verificationStatus: 'VERIFIED' })
+      .select('name code address location prepTimeMinutes serviceRadiusKm serviceablePincodes currentActiveOrders maxConcurrentOrders')
+      .lean();
+    const eligibleStores = allStores
+      .map((s) => {
+        const dist = point ? haversineDistanceKm(point, s.location) : 2.4;
+        const withinRadius = point ? dist <= (s.serviceRadiusKm || 8) : false;
+        const pinMatch = pincode ? s.serviceablePincodes?.includes(pincode) : false;
+        if (!withinRadius && !pinMatch) return null;
+        const prepMinutes = s.prepTimeMinutes || 12;
+        const travelMinutes = Math.max(4, Math.ceil(dist * 3.5));
+        const loadRatio = (s.currentActiveOrders || 0) / Math.max(1, s.maxConcurrentOrders || 40);
+        const bufferMinutes = Math.ceil(3 + loadRatio * 10);
+        const riderFactor = resolved.eta.availableRiders === 0 ? 15 : resolved.eta.availableRiders < 3 ? 6 : 0;
+        const minEta = prepMinutes + travelMinutes + Math.max(2, bufferMinutes - 2) + riderFactor;
+        return {
+          _id: String(s._id),
+          name: s.name,
+          code: s.code,
+          city: s.address?.city,
+          line1: s.address?.line1,
+          pincode: s.address?.pincode,
+          distanceKm: Math.round(dist * 10) / 10,
+          prepTimeMinutes: prepMinutes,
+          estimatedMinutesMin: minEta,
+          estimatedMinutesMax: minEta + 8,
+          serviceRadiusKm: s.serviceRadiusKm || 6,
+          availableRiders: resolved.eta.availableRiders,
+        };
+      })
+      .filter(Boolean)
+      .sort((a: any, b: any) => a.distanceKm - b.distanceKm);
+
     res.json({
       success: true,
       data: {
@@ -55,6 +95,7 @@ router.get(
         pricing: resolved.pricingConfig,
         zoneName: resolved.zone?.name,
         city: resolved.store?.address?.city,
+        eligibleStores,
       },
     });
   })
@@ -161,7 +202,7 @@ router.get(
   optionalAuth,
   asyncHandler(async (req, res) => {
     const storeId = typeof req.query.storeId === 'string' ? req.query.storeId : undefined;
-    const [categories, bestsellers, trending, deals, featured3D, recipes] = await Promise.all([
+    const [categories, bestsellers, trending, deals, newArrivalDocs, featured3D, recipes, platformConfig, activeStoreDoc] = await Promise.all([
       Category.find({ isActive: true }).sort({ sortOrder: 1 }).limit(14).lean(),
       Product.find({ isActive: true, deletedAt: null, isBestseller: true }).populate('categoryId brandId').limit(10).lean(),
       Product.find({ isActive: true, deletedAt: null, isTrending: true }).populate('categoryId brandId').limit(10).lean(),
@@ -170,24 +211,68 @@ router.get(
         .sort({ updatedAt: -1 })
         .limit(10)
         .lean(),
+      Product.find({ isActive: true, deletedAt: null }).populate('categoryId brandId').sort({ createdAt: -1 }).limit(10).lean(),
       Product.find({ isActive: true, deletedAt: null, has3DModel: true }).populate('categoryId brandId').limit(6).lean(),
       Recipe.find().limit(6).lean(),
+      PlatformConfig.findOne({ key: 'global' }).lean(),
+      storeId
+        ? Store.findById(storeId).select('name code address prepTimeMinutes serviceRadiusKm phone').lean()
+        : Store.findOne({ isActive: true, verificationStatus: 'VERIFIED' }).select('name code address prepTimeMinutes serviceRadiusKm phone').lean(),
     ]);
 
     let recentlyPurchased: any[] = [];
+    let recommendations: any[] = [];
+    let favoriteBrands: Array<{ name: string; slug: string; orderCount: number }> = [];
     if (req.user) {
-      const orders = await Order.find({ customerId: req.user.userId }).sort({ createdAt: -1 }).limit(5).lean();
-      const pids = Array.from(new Set(orders.flatMap((o) => o.items.map((i) => String(i.productId))))).slice(0, 8);
+      const orders = await Order.find({
+        customerId: req.user.userId,
+        status: { $nin: ['CANCELLED', 'PAYMENT_FAILED'] },
+      })
+        .sort({ createdAt: -1 })
+        .limit(12)
+        .lean();
+      const pids = Array.from(new Set(orders.flatMap((o) => o.items.map((i) => String(i.productId))))).slice(0, 12);
       if (pids.length) {
         const docs = await Product.find({ _id: { $in: pids }, isActive: true }).populate('categoryId brandId').lean();
-        recentlyPurchased = await enrichProductsWithStoreInventory(docs, storeId);
+        recentlyPurchased = await enrichProductsWithStoreInventory(docs.slice(0, 8), storeId);
+
+        // Real favourite brands derived solely from customer's actual order history
+        const brandCounts = new Map<string, { name: string; slug: string; orderCount: number }>();
+        const categoryIds = new Set<string>();
+        for (const d of docs) {
+          const b: any = d.brandId;
+          if (b && typeof b === 'object' && b.name) {
+            const cur = brandCounts.get(b.slug) || { name: b.name, slug: b.slug, orderCount: 0 };
+            cur.orderCount += 1;
+            brandCounts.set(b.slug, cur);
+          }
+          const c: any = d.categoryId;
+          if (c) categoryIds.add(String(c._id || c));
+        }
+        favoriteBrands = Array.from(brandCounts.values()).sort((a, b) => b.orderCount - a.orderCount).slice(0, 6);
+
+        // Real category-affinity recommendations excluding already-purchased products
+        if (categoryIds.size > 0) {
+          const recDocs = await Product.find({
+            categoryId: { $in: Array.from(categoryIds) },
+            _id: { $nin: pids },
+            isActive: true,
+            deletedAt: null,
+          })
+            .populate('categoryId brandId')
+            .sort({ isBestseller: -1, rating: -1 })
+            .limit(8)
+            .lean();
+          recommendations = await enrichProductsWithStoreInventory(recDocs, storeId);
+        }
       }
     }
 
-    const [enrichedBest, enrichedTrend, enrichedDeals, enriched3D] = await Promise.all([
+    const [enrichedBest, enrichedTrend, enrichedDeals, enrichedNew, enriched3D] = await Promise.all([
       enrichProductsWithStoreInventory(bestsellers, storeId),
       enrichProductsWithStoreInventory(trending, storeId),
       enrichProductsWithStoreInventory(deals, storeId),
+      enrichProductsWithStoreInventory(newArrivalDocs, storeId),
       enrichProductsWithStoreInventory(featured3D, storeId),
     ]);
 
@@ -198,9 +283,20 @@ router.get(
         bestsellers: enrichedBest,
         trending: enrichedTrend,
         deals: enrichedDeals,
+        newArrivals: enrichedNew,
         featured3D: enriched3D,
         recentlyPurchased,
+        recommendations,
+        favoriteBrands,
         recipes,
+        activeStore: activeStoreDoc
+          ? {
+              ...activeStoreDoc,
+              deliveryFeePaise: platformConfig?.defaultDeliveryFeePaise ?? 2500,
+              freeDeliveryThresholdPaise: platformConfig?.freeDeliveryThresholdPaise ?? 39900,
+              platformFeePaise: platformConfig?.platformFeePaise ?? 500,
+            }
+          : null,
       },
     });
   })
@@ -493,6 +589,147 @@ router.delete(
   authenticate,
   asyncHandler(async (req, res) => {
     await PriceAlert.findOneAndDelete({ _id: req.params.id, userId: req.user!.userId });
+    res.json({ success: true, data: { deleted: true } });
+  })
+);
+
+// Curated Smart Grocery Combos — assembled strictly from live DB products & store inventory (zero fake prices)
+const COMBO_DEFINITIONS = [
+  {
+    id: 'breakfast-essentials',
+    title: 'Breakfast Essentials',
+    subtitle: 'Quick morning staples for a smooth start',
+    keywords: ['milk', 'bread', 'egg', 'butter', 'oats', 'banana'],
+    tag: 'Morning',
+  },
+  {
+    id: 'monthly-kitchen-pack',
+    title: 'Monthly Kitchen Pack',
+    subtitle: 'Core grains, dal, oil & everyday cooking needs',
+    keywords: ['atta', 'rice', 'dal', 'oil', 'salt', 'sugar'],
+    tag: 'Pantry',
+  },
+  {
+    id: 'hostel-starter-kit',
+    title: 'Hostel Starter Kit',
+    subtitle: 'Ready staples for quick meals & late study nights',
+    keywords: ['noodle', 'biscuit', 'milk', 'tea', 'coffee', 'bread'],
+    tag: 'Student',
+  },
+  {
+    id: 'weekend-snacks',
+    title: 'Weekend Snacks',
+    subtitle: 'Chips, drinks & munchies from live stock',
+    keywords: ['chip', 'juice', 'coffee', 'chocolate', 'cookie', 'cola'],
+    tag: 'Snacks',
+  },
+  {
+    id: 'cleaning-essentials',
+    title: 'Cleaning Essentials',
+    subtitle: 'Kitchen & home hygiene restock',
+    keywords: ['dishwash', 'detergent', 'soap', 'cleaner', 'tissue', 'scrub'],
+    tag: 'Home Care',
+  },
+];
+
+router.get(
+  '/combos',
+  optionalAuth,
+  asyncHandler(async (req, res) => {
+    const storeId = typeof req.query.storeId === 'string' ? req.query.storeId : undefined;
+    const allProducts = await Product.find({ isActive: true, deletedAt: null })
+      .populate('categoryId brandId')
+      .lean();
+    const enrichedAll = await enrichProductsWithStoreInventory(allProducts, storeId);
+
+    const combos = COMBO_DEFINITIONS.map((def) => {
+      const matched: any[] = [];
+      const usedIds = new Set<string>();
+      for (const kw of def.keywords) {
+        const re = new RegExp(escapeRegex(kw), 'i');
+        const hit = enrichedAll.find(
+          (p) =>
+            !usedIds.has(p._id) &&
+            (re.test(p.name) || p.tags?.some((t: string) => re.test(t)) || re.test(p.category?.name || ''))
+        );
+        if (hit) {
+          usedIds.add(hit._id);
+          matched.push(hit);
+        }
+        if (matched.length >= 5) break;
+      }
+      if (matched.length < 2) return null;
+
+      const items = matched.map((p) => {
+        const v = p.variants?.find((x: any) => x.availableQty > 0) || p.variants?.[0];
+        return {
+          productId: p._id,
+          variantSku: v?.sku || '',
+          slug: p.slug,
+          name: p.name,
+          unitLabel: v?.label || p.unitLabel,
+          weightGrams: v?.weightGrams,
+          image: p.images?.[0],
+          mrpPaise: v?.mrpPaise ?? p.mrpPaise,
+          sellingPricePaise: v?.sellingPricePaise ?? p.sellingPricePaise,
+          availableQty: v?.availableQty ?? 0,
+          inStock: Boolean(v && v.availableQty > 0),
+        };
+      });
+
+      const inStockItems = items.filter((i) => i.inStock);
+      const mrpTotalPaise = items.reduce((s, i) => s + i.mrpPaise, 0);
+      const totalPricePaise = items.reduce((s, i) => s + i.sellingPricePaise, 0);
+      return {
+        ...def,
+        items,
+        inStockCount: inStockItems.length,
+        totalItemCount: items.length,
+        mrpTotalPaise,
+        totalPricePaise,
+        verifiedSavingsPaise: Math.max(0, mrpTotalPaise - totalPricePaise),
+      };
+    }).filter(Boolean);
+
+    res.json({ success: true, data: combos });
+  })
+);
+
+// Back-in-stock notifications (isolated per authenticated user)
+router.get(
+  '/stock-alerts',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const alerts = await StockAlert.find({ userId: req.user!.userId, isActive: true })
+      .populate('productId', 'name slug images unitLabel')
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json({ success: true, data: alerts });
+  })
+);
+
+router.post(
+  '/stock-alerts',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const { productId, variantSku, storeId } = req.body;
+    if (!productId || !variantSku) throw new AppError('productId and variantSku are required', 400);
+    const product = await Product.findById(productId).select('_id name').lean();
+    if (!product) throw new AppError('Product not found', 404);
+    const alert = await StockAlert.findOneAndUpdate(
+      { userId: req.user!.userId, productId, variantSku },
+      { storeId: storeId || undefined, isActive: true },
+      { upsert: true, new: true }
+    );
+    res.status(201).json({ success: true, data: alert });
+  })
+);
+
+router.delete(
+  '/stock-alerts/:id',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    await StockAlert.findOneAndDelete({ _id: req.params.id, userId: req.user!.userId });
     res.json({ success: true, data: { deleted: true } });
   })
 );

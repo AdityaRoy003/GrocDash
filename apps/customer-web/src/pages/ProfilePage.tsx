@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recharts';
 import { Badge, Button, Card, ConfirmDialog, Input, Modal, Select, StatusBanner } from '@grocdash/ui';
-import { formatINR } from '@grocdash/shared-types';
+import { formatINR, SUBSTITUTION_PREFERENCES, SUBSTITUTION_PREFERENCE_LABELS } from '@grocdash/shared-types';
 import { api, disconnectSocket } from '../lib/api';
 import { clearUser, pushToast, setCart, setUser, type RootState } from '../store';
 import { ProductCard } from '../components/ProductCard';
@@ -68,6 +68,7 @@ export function ProfilePage() {
   const { data: notifData } = useQuery({ queryKey: ['notifications'], enabled: Boolean(user), queryFn: async () => (await api.get<any>('/notifications')).data });
   const { data: wishlist } = useQuery({ queryKey: ['wishlist'], enabled: Boolean(user) && tab === 'wishlist', queryFn: async () => (await api.get<any[]>('/wishlist')).data });
   const { data: alerts } = useQuery({ queryKey: ['price-alerts'], enabled: Boolean(user) && tab === 'alerts', queryFn: async () => (await api.get<any[]>('/price-alerts')).data });
+  const { data: stockAlerts } = useQuery({ queryKey: ['stock-alerts'], enabled: Boolean(user) && tab === 'alerts', queryFn: async () => (await api.get<any[]>('/stock-alerts')).data });
   const { data: tickets } = useQuery({ queryKey: ['support-tickets'], enabled: Boolean(user) && tab === 'support', queryFn: async () => (await api.get<any[]>('/support-tickets')).data });
   const { data: analytics } = useQuery({ queryKey: ['customer-analytics'], enabled: Boolean(user), queryFn: async () => (await api.get<any>('/analytics/customer')).data });
   const { data: addresses } = useQuery({ queryKey: ['addresses'], enabled: Boolean(user) && tab === 'addresses', queryFn: async () => (await api.get<any[]>('/auth/addresses')).data });
@@ -378,22 +379,69 @@ export function ProfilePage() {
         )}
 
         {tab === 'alerts' && (
-          <Card className="p-4 sm:p-5 space-y-3">
-            <h3 className="font-extrabold text-[#123C2A]">Price Drop Alerts</h3>
-            {(alerts || []).length === 0 ? (
-              <p className="text-xs text-[#778078]">No alerts configured yet. Open any product to set a target price.</p>
-            ) : (
-              alerts!.map((a: any) => (
-                <div key={a._id} className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#F5F7F3] text-xs">
-                  <div className="min-w-0">
-                    <div className="font-bold truncate">{a.productId?.name}</div>
-                    <div className="text-[#778078]">Target: {formatINR(a.targetPricePaise)} • Current: {formatINR(a.productId?.sellingPricePaise || 0)}</div>
+          <div className="space-y-4">
+            <Card className="p-4 sm:p-5 space-y-3">
+              <h3 className="font-extrabold text-[#123C2A]">Price Drop Alerts</h3>
+              {(alerts || []).length === 0 ? (
+                <p className="text-xs text-[#778078]">No price alerts configured yet. Open any product to set a target price.</p>
+              ) : (
+                alerts!.map((a: any) => (
+                  <div key={a._id} className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#F5F7F3] text-xs">
+                    <div className="min-w-0">
+                      <div className="font-bold truncate">{a.productId?.name}</div>
+                      <div className="text-[#778078]">Target: {formatINR(a.targetPricePaise)} • Current: {formatINR(a.productId?.sellingPricePaise || 0)}</div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Badge tone={a.isTriggered ? 'lime' : 'amber'}>{a.isTriggered ? 'Triggered!' : 'Watching'}</Badge>
+                      <button
+                        type="button"
+                        aria-label="Remove price alert"
+                        onClick={async () => {
+                          await api.delete(`/price-alerts/${a._id}`);
+                          qc.invalidateQueries({ queryKey: ['price-alerts'] });
+                          dispatch(pushToast({ message: 'Price alert removed', tone: 'info' }));
+                        }}
+                        className="h-7 w-7 rounded-lg hover:bg-red-50 text-[#778078] hover:text-red-600 flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <Badge tone={a.isTriggered ? 'lime' : 'amber'}>{a.isTriggered ? 'Triggered!' : 'Watching'}</Badge>
-                </div>
-              ))
-            )}
-          </Card>
+                ))
+              )}
+            </Card>
+
+            <Card className="p-4 sm:p-5 space-y-3">
+              <h3 className="font-extrabold text-[#123C2A]">Back-in-Stock Alerts</h3>
+              {(stockAlerts || []).length === 0 ? (
+                <p className="text-xs text-[#778078]">No back-in-stock alerts yet. Tap &ldquo;Notify&rdquo; on any out-of-stock item.</p>
+              ) : (
+                stockAlerts!.map((s: any) => (
+                  <div key={s._id} className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#F5F7F3] text-xs">
+                    <div className="min-w-0">
+                      <div className="font-bold truncate">{s.productId?.name || 'Product'}</div>
+                      <div className="text-[#778078]">SKU: {s.variantSku}</div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Badge tone={s.notifiedAt ? 'lime' : 'neutral'}>{s.notifiedAt ? 'Notified' : 'Waiting'}</Badge>
+                      <button
+                        type="button"
+                        aria-label="Remove stock alert"
+                        onClick={async () => {
+                          await api.delete(`/stock-alerts/${s._id}`);
+                          qc.invalidateQueries({ queryKey: ['stock-alerts'] });
+                          dispatch(pushToast({ message: 'Back-in-stock alert removed', tone: 'info' }));
+                        }}
+                        className="h-7 w-7 rounded-lg hover:bg-red-50 text-[#778078] hover:text-red-600 flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </Card>
+          </div>
         )}
 
         {tab === 'notifications' && (
@@ -546,19 +594,45 @@ export function ProfilePage() {
         )}
 
         {tab === 'settings' && (
-          <Card className="p-5 space-y-4 max-w-xl">
-            <h3 className="font-extrabold text-[#123C2A] flex items-center gap-2"><Lock className="w-4 h-4" /> Change Password</h3>
-            {pwMsg && <StatusBanner tone={pwMsg.tone}>{pwMsg.text}</StatusBanner>}
-            <form onSubmit={changePassword} className="space-y-3">
-              <Input label="Current Password" type="password" value={pwForm.currentPassword} onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })} />
-              <Input label="New Password" type="password" required placeholder="Min 8 chars (letter + number)" value={pwForm.newPassword} onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })} />
-              <Button type="submit">Update Password</Button>
-            </form>
-            <div className="pt-4 border-t border-[#123C2A]/10 flex items-center justify-between text-xs">
-              <span className="text-[#556058]">Support email: <strong>support@grocdash.in</strong></span>
-              <Button size="xs" variant="danger" onClick={() => setLogoutOpen(true)}>Log out</Button>
-            </div>
-          </Card>
+          <div className="space-y-4 max-w-xl">
+            <Card className="p-5 space-y-3">
+              <h3 className="font-extrabold text-[#123C2A]">Product Substitution Preference</h3>
+              <p className="text-xs text-[#556058]">
+                If an item runs out during store picking, we follow your preference and ask for confirmation before replacing when required.
+              </p>
+              <Select
+                label="If an ordered item is unavailable"
+                value={user.substitutionPreference || 'SIMILAR_BRAND'}
+                onChange={async (val) => {
+                  try {
+                    const res = await api.patch<any>('/auth/me', { substitutionPreference: val });
+                    dispatch(setUser(res.data));
+                    dispatch(pushToast({ message: 'Substitution preference saved!' }));
+                  } catch (err: any) {
+                    dispatch(pushToast({ message: err.message || 'Could not save preference', tone: 'error' }));
+                  }
+                }}
+                options={SUBSTITUTION_PREFERENCES.map((pref) => ({
+                  value: pref,
+                  label: SUBSTITUTION_PREFERENCE_LABELS[pref],
+                }))}
+              />
+            </Card>
+
+            <Card className="p-5 space-y-4">
+              <h3 className="font-extrabold text-[#123C2A] flex items-center gap-2"><Lock className="w-4 h-4" /> Change Password</h3>
+              {pwMsg && <StatusBanner tone={pwMsg.tone}>{pwMsg.text}</StatusBanner>}
+              <form onSubmit={changePassword} className="space-y-3">
+                <Input label="Current Password" type="password" value={pwForm.currentPassword} onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })} />
+                <Input label="New Password" type="password" required placeholder="Min 8 chars (letter + number)" value={pwForm.newPassword} onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })} />
+                <Button type="submit">Update Password</Button>
+              </form>
+              <div className="pt-4 border-t border-[#123C2A]/10 flex items-center justify-between text-xs">
+                <span className="text-[#556058]">Support email: <strong>support@grocdash.in</strong></span>
+                <Button size="xs" variant="danger" onClick={() => setLogoutOpen(true)}>Log out</Button>
+              </div>
+            </Card>
+          </div>
         )}
       </div>
 

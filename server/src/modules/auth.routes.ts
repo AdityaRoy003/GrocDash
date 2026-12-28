@@ -11,6 +11,7 @@ import {
   addressSchema,
 } from '@grocdash/validation';
 import { User, Address, Wallet } from '../models/index.js';
+import { SUBSTITUTION_PREFERENCES } from '@grocdash/shared-types';
 import { env } from '../config/env.js';
 import {
   authenticate,
@@ -58,6 +59,7 @@ function serializeUser(user: any, walletBalancePaise = 0) {
     isPhoneVerified: user.isPhoneVerified,
     storeId: user.storeId ? String(user.storeId) : undefined,
     dietaryPreferences: user.dietaryPreferences || [],
+    substitutionPreference: user.substitutionPreference || 'SIMILAR_BRAND',
     riderProfile: user.riderProfile,
     walletBalancePaise,
   };
@@ -344,6 +346,12 @@ router.patch(
     }
     if (Array.isArray(req.body.dietaryPreferences)) {
       allowed.dietaryPreferences = req.body.dietaryPreferences.slice(0, 10).map(String);
+    }
+    if (
+      typeof req.body.substitutionPreference === 'string' &&
+      (SUBSTITUTION_PREFERENCES as readonly string[]).includes(req.body.substitutionPreference)
+    ) {
+      allowed.substitutionPreference = req.body.substitutionPreference;
     }
     const user = await User.findByIdAndUpdate(req.user!.userId, allowed, { new: true }).lean();
     res.json({ success: true, data: serializeUser(user) });

@@ -1,5 +1,5 @@
 import mongoose, { Schema, type Types } from 'mongoose';
-import { USER_ROLES, ADDRESS_LABELS, type UserRole, type AddressLabel } from '@grocdash/shared-types';
+import { USER_ROLES, ADDRESS_LABELS, SUBSTITUTION_PREFERENCES, type UserRole, type AddressLabel, type SubstitutionPreference } from '@grocdash/shared-types';
 
 export interface IUser {
   name: string;
@@ -18,6 +18,7 @@ export interface IUser {
   phoneOtp?: string;
   phoneOtpExpiresAt?: Date;
   dietaryPreferences: string[];
+  substitutionPreference?: SubstitutionPreference;
   recentSearches: string[];
   riderProfile?: {
     vehicleType: 'BIKE' | 'SCOOTER' | 'CYCLE' | 'EV';
@@ -55,6 +56,7 @@ const UserSchema = new Schema<IUser>(
     phoneOtp: { type: String, select: false },
     phoneOtpExpiresAt: { type: Date, select: false },
     dietaryPreferences: { type: [String], default: [] },
+    substitutionPreference: { type: String, enum: SUBSTITUTION_PREFERENCES, default: 'SIMILAR_BRAND' },
     recentSearches: { type: [String], default: [] },
     riderProfile: {
       vehicleType: { type: String, enum: ['BIKE', 'SCOOTER', 'CYCLE', 'EV'], default: 'EV' },

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Heart, Minus, Plus } from 'lucide-react';
-import { formatINR, type ProductDTO } from '@grocdash/shared-types';
+import { BellRing, Heart, Minus, Plus } from 'lucide-react';
+import { formatINR, formatUnitPrice, type ProductDTO } from '@grocdash/shared-types';
 import { useDispatch, useSelector } from 'react-redux';
 import type { RootState } from '../store';
 import { pushToast, setCart, triggerCartBounce } from '../store';
@@ -18,14 +18,29 @@ export function ProductCard({ product }: { product: ProductDTO }) {
   const [saved, setSaved] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [popTick, setPopTick] = useState(0);
+  const [alertSaved, setAlertSaved] = useState(false);
 
   const variants = product.variants?.length ? product.variants : [];
   const activeVariant = variants[selectedIdx] || variants[0];
   const sku = activeVariant?.sku || '';
   const unitPricePaise = activeVariant?.sellingPricePaise ?? product.sellingPricePaise;
   const mrpPaise = activeVariant?.mrpPaise ?? product.mrpPaise;
+  const unitPriceLabel = formatUnitPrice(unitPricePaise, activeVariant?.weightGrams, activeVariant?.label || product.unitLabel);
   const cartItem = cart?.items?.find((i) => i.productId === product._id && i.variantSku === sku);
   const qtyInCart = cartItem?.quantity || 0;
+
+  async function handleStockNotify(e: React.MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!user) return navigate('/auth');
+    try {
+      await api.post('/stock-alerts', { productId: product._id, variantSku: sku || product._id, storeId });
+      setAlertSaved(true);
+      dispatch(pushToast({ message: `We'll notify you when ${product.name} is back in stock!`, tone: 'success' }));
+    } catch (err: any) {
+      dispatch(pushToast({ message: err.message || 'Could not save alert', tone: 'error' }));
+    }
+  }
 
   async function handleAdd(e: React.MouseEvent) {
     e.preventDefault();
@@ -180,15 +195,28 @@ export function ProductCard({ product }: { product: ProductDTO }) {
 
       {/* Price + Add CTA */}
       <div className="mt-auto pt-3 flex items-center justify-between gap-2">
-        <div>
-          <div className="text-sm font-extrabold text-[#123C2A]">{formatINR(unitPricePaise)}</div>
-          {mrpPaise > unitPricePaise && (
-            <div className="text-[11px] text-[#778078] line-through">{formatINR(mrpPaise)}</div>
+        <div className="min-w-0">
+          <div className="flex items-baseline gap-1.5 flex-wrap">
+            <span className="text-sm font-extrabold text-[#123C2A]">{formatINR(unitPricePaise)}</span>
+            {mrpPaise > unitPricePaise && (
+              <span className="text-[11px] text-[#778078] line-through">{formatINR(mrpPaise)}</span>
+            )}
+          </div>
+          {unitPriceLabel && (
+            <div className="text-[10px] font-semibold text-[#556058] truncate">{unitPriceLabel}</div>
           )}
         </div>
 
         {!product.inStock ? (
-          <span className="text-[11px] font-bold text-red-600 bg-red-50 px-2.5 py-1.5 rounded-xl">Out</span>
+          <button
+            type="button"
+            onClick={handleStockNotify}
+            className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-1.5 rounded-xl cursor-pointer transition-colors shrink-0 ${
+              alertSaved ? 'bg-[#A8E64C]/35 text-[#123C2A]' : 'bg-red-50 text-red-700 hover:bg-red-100'
+            }`}
+          >
+            <BellRing className="w-3 h-3" /> {alertSaved ? 'Saved' : 'Notify'}
+          </button>
         ) : qtyInCart > 0 ? (
           <div
             onClick={(e) => e.preventDefault()}

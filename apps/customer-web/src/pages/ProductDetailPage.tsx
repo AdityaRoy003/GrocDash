@@ -1,10 +1,10 @@
-import React, { Suspense, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { Suspense, useEffect, useState } from 'react';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useDispatch, useSelector } from 'react-redux';
-import { ArrowLeft, BellRing, Box, Heart, ShieldCheck, Star, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, BellRing, Box, Heart, ShieldCheck, Star, CheckCircle2, RefreshCw } from 'lucide-react';
 import { Badge, Button, Card, Input, Skeleton } from '@grocdash/ui';
-import { formatINR } from '@grocdash/shared-types';
+import { formatINR, formatUnitPrice, SUBSTITUTION_PREFERENCE_LABELS } from '@grocdash/shared-types';
 import { api } from '../lib/api';
 import { pushToast, setCart, triggerCartBounce, type RootState } from '../store';
 import { ProductCard } from '../components/ProductCard';
@@ -27,6 +27,29 @@ export function ProductDetailPage() {
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewText, setReviewText] = useState('');
   const [saved, setSaved] = useState(false);
+  const [stockAlertSaved, setStockAlertSaved] = useState(false);
+
+  // Track real recently viewed products in localStorage for homepage rail
+  useEffect(() => {
+    if (!slug) return;
+    try {
+      const prev: string[] = JSON.parse(localStorage.getItem('grocdash_recently_viewed') || '[]');
+      const next = [slug, ...prev.filter((s) => s !== slug)].slice(0, 8);
+      localStorage.setItem('grocdash_recently_viewed', JSON.stringify(next));
+    } catch { /* ignore */ }
+  }, [slug]);
+
+  async function notifyBackInStock() {
+    if (!user) return navigate('/auth');
+    if (!product || !activeVariant) return;
+    try {
+      await api.post('/stock-alerts', { productId: product._id, variantSku: activeVariant.sku, storeId });
+      setStockAlertSaved(true);
+      dispatch(pushToast({ message: `We'll alert you when ${product.name} (${activeVariant.label}) is restocked!` }));
+    } catch (err: any) {
+      dispatch(pushToast({ message: err.message || 'Could not set alert', tone: 'error' }));
+    }
+  }
 
   async function toggleWishlist() {
     if (!user) return navigate('/auth');
@@ -185,25 +208,40 @@ export function ProductDetailPage() {
 
           <p className="text-sm text-[#556058] leading-relaxed">{product.description}</p>
 
-          {/* Variants */}
+          {/* Variants with Unit Price Comparison */}
           <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-[#778078] mb-2">Choose pack size</div>
+            <div className="text-xs font-bold uppercase tracking-wider text-[#778078] mb-2">Choose pack size & compare unit price</div>
             <div className="flex flex-wrap gap-2.5">
-              {product.variants.map((v: any) => (
-                <button
-                  key={v.sku}
-                  type="button"
-                  onClick={() => setSelectedSku(v.sku)}
-                  className={`px-4 py-2.5 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                    activeVariant?.sku === v.sku
-                      ? 'border-[#123C2A] bg-[#A8E64C]/20'
-                      : 'border-[#123C2A]/10 bg-white hover:border-[#123C2A]/30'
-                  }`}
-                >
-                  <div className="text-xs font-extrabold text-[#18251C]">{v.label}</div>
-                  <div className="text-xs text-[#123C2A] font-bold">{formatINR(v.sellingPricePaise)}</div>
-                </button>
-              ))}
+              {(() => {
+                const perUnitNums = product.variants.map((v: any) =>
+                  v.weightGrams > 0 ? v.sellingPricePaise / v.weightGrams : Number.POSITIVE_INFINITY
+                );
+                const minPerUnit = Math.min(...perUnitNums);
+                const showBestValue = product.variants.length > 1 && Number.isFinite(minPerUnit);
+                return product.variants.map((v: any, idx: number) => {
+                  const unitStr = formatUnitPrice(v.sellingPricePaise, v.weightGrams, v.label);
+                  const isBest = showBestValue && perUnitNums[idx] === minPerUnit;
+                  return (
+                    <button
+                      key={v.sku}
+                      type="button"
+                      onClick={() => { setSelectedSku(v.sku); setStockAlertSaved(false); }}
+                      className={`px-4 py-2.5 rounded-2xl border-2 text-left transition-all cursor-pointer relative ${
+                        activeVariant?.sku === v.sku
+                          ? 'border-[#123C2A] bg-[#A8E64C]/20'
+                          : 'border-[#123C2A]/10 bg-white hover:border-[#123C2A]/30'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-extrabold text-[#18251C]">{v.label}</span>
+                        {isBest && <span className="px-1.5 py-0.5 rounded bg-[#123C2A] text-[#A8E64C] text-[9px] font-extrabold">Best value</span>}
+                      </div>
+                      <div className="text-xs text-[#123C2A] font-bold">{formatINR(v.sellingPricePaise)}</div>
+                      {unitStr && <div className="text-[10px] text-[#556058] font-medium">{unitStr}</div>}
+                    </button>
+                  );
+                });
+              })()}
             </div>
           </div>
 
@@ -220,12 +258,23 @@ export function ProductDetailPage() {
                   </span>
                 )}
               </div>
-              <div className="text-[11px] text-[#778078] mt-0.5">Inclusive of applicable taxes</div>
+              <div className="text-[11px] text-[#778078] mt-0.5">
+                {formatUnitPrice(activeVariant?.sellingPricePaise ?? product.sellingPricePaise, activeVariant?.weightGrams, activeVariant?.label || product.unitLabel)
+                  ? `${formatUnitPrice(activeVariant?.sellingPricePaise ?? product.sellingPricePaise, activeVariant?.weightGrams, activeVariant?.label || product.unitLabel)} • `
+                  : ''}
+                Inclusive of applicable taxes
+              </div>
             </div>
             <div className="flex items-center gap-2.5">
-              <Button size="lg" onClick={addToCart} disabled={!activeVariant || activeVariant.availableQty <= 0}>
-                Add to Basket
-              </Button>
+              {!activeVariant || activeVariant.availableQty <= 0 ? (
+                <Button size="lg" variant="outline" onClick={notifyBackInStock} disabled={stockAlertSaved}>
+                  <BellRing className="w-4 h-4" /> {stockAlertSaved ? 'Back-in-Stock Alert Set' : 'Notify Me When Back'}
+                </Button>
+              ) : (
+                <Button size="lg" onClick={addToCart}>
+                  Add to Basket
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="lg"
@@ -237,6 +286,15 @@ export function ProductDetailPage() {
               </Button>
             </div>
           </Card>
+
+          {/* Substitution Preference Transparency */}
+          <div className="text-[11px] text-[#556058] bg-white rounded-2xl border border-[#123C2A]/10 px-4 py-2.5 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5">
+              <RefreshCw className="w-3.5 h-3.5 text-[#123C2A] shrink-0" />
+              If unavailable: <strong>{SUBSTITUTION_PREFERENCE_LABELS[user?.substitutionPreference || 'SIMILAR_BRAND']}</strong>
+            </span>
+            <Link to="/profile" className="font-bold text-[#123C2A] hover:underline shrink-0">Change</Link>
+          </div>
 
           {/* Price Drop Alert */}
           <Card className="p-4 flex flex-wrap items-end gap-3 bg-[#F4F6F1]/70">
@@ -350,14 +408,22 @@ export function ProductDetailPage() {
             )}
           </div>
         </div>
-        <Button
-          size="md"
-          onClick={addToCart}
-          disabled={!activeVariant || activeVariant.availableQty <= 0}
-          className="px-6"
-        >
-          {activeVariant && activeVariant.availableQty > 0 ? 'Add to Basket' : 'Out of Stock'}
-        </Button>
+        {!activeVariant || activeVariant.availableQty <= 0 ? (
+          <Button
+            size="md"
+            variant="outline"
+            onClick={notifyBackInStock}
+            disabled={stockAlertSaved}
+            className="px-5 shrink-0"
+          >
+            <BellRing className="w-4 h-4" />
+            {stockAlertSaved ? 'Alert Set' : 'Notify Me'}
+          </Button>
+        ) : (
+          <Button size="md" onClick={addToCart} className="px-6 shrink-0">
+            Add to Basket
+          </Button>
+        )}
       </div>
       </div>
     </div>

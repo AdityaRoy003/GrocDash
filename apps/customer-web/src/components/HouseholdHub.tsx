@@ -32,6 +32,20 @@ export function HouseholdManagerSection() {
   const [listName, setListName] = useState('');
   const [listItemsText, setListItemsText] = useState('');
   const [syncing, setSyncing] = useState(false);
+  const [estimates, setEstimates] = useState<Record<string, any>>({});
+  const [estimatingId, setEstimatingId] = useState<string | null>(null);
+
+  async function checkListEstimate(listId: string) {
+    setEstimatingId(listId);
+    try {
+      const res = await api.get<any>(`/shopping-lists/${listId}/estimate${storeId ? `?storeId=${storeId}` : ''}`);
+      setEstimates((prev) => ({ ...prev, [listId]: res.data }));
+    } catch (err: any) {
+      dispatch(pushToast({ message: err.message || 'Could not estimate list', tone: 'error' }));
+    } finally {
+      setEstimatingId(null);
+    }
+  }
 
   const { data, isLoading } = useQuery({
     queryKey: ['household'],
@@ -240,9 +254,12 @@ export function HouseholdManagerSection() {
                     </span>
                   ))}
                 </div>
-                <div className="flex gap-2 pt-1">
+                <div className="flex flex-wrap gap-2 pt-1">
                   <Button size="xs" onClick={() => convertListToCart(l._id)}>
                     <ShoppingBag className="w-3.5 h-3.5" /> Add to Cart
+                  </Button>
+                  <Button size="xs" variant="outline" loading={estimatingId === l._id} onClick={() => checkListEstimate(l._id)}>
+                    Check Estimate
                   </Button>
                   <Button
                     size="xs"
@@ -256,6 +273,24 @@ export function HouseholdManagerSection() {
                     Delete
                   </Button>
                 </div>
+                {estimates[l._id] && (
+                  <div className="p-2.5 rounded-xl bg-white border border-[#123C2A]/10 space-y-1 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#123C2A]">
+                        Est. Total: {formatINR(estimates[l._id].estimatedTotalPaise)}
+                      </span>
+                      <span className="text-[#556058]">
+                        {estimates[l._id].availableCount} in stock
+                        {estimates[l._id].missingCount > 0 ? ` • ${estimates[l._id].missingCount} missing` : ''}
+                      </span>
+                    </div>
+                    {estimates[l._id].items?.some((it: any) => it.missing) && (
+                      <div className="text-red-600 font-semibold">
+                        Unavailable: {estimates[l._id].items.filter((it: any) => it.missing).map((it: any) => it.name).join(', ')}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>
