@@ -70,6 +70,7 @@ const UnitEconomicsPanel = React.lazy(() => import('./components/EcosystemAdminP
 const ExperimentsPanel = React.lazy(() => import('./components/EcosystemAdminPanels').then((m) => ({ default: m.ExperimentsPanel })));
 const PlatformHealthPanel = React.lazy(() => import('./components/EcosystemAdminPanels').then((m) => ({ default: m.PlatformHealthPanel })));
 const EcoAndQualityPanel = React.lazy(() => import('./components/EcosystemAdminPanels').then((m) => ({ default: m.EcoAndQualityPanel })));
+const RiskAndB2BPanel = React.lazy(() => import('./components/EnterpriseExpansionPanels').then((m) => ({ default: m.RiskAndB2BPanel })));
 
 const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 20_000, retry: 1 } } });
 
@@ -136,6 +137,7 @@ type AdminTab =
   | 'broadcasts'
   | 'tickets'
   | 'health'
+  | 'risk'
   | 'audit'
   | 'roles'
   | 'security'
@@ -192,6 +194,7 @@ const NAV_GROUPS: Array<{ title: string; items: Array<{ id: AdminTab; label: str
     title: 'Governance',
     items: [
       { id: 'health', label: 'Platform Health', icon: Activity },
+      { id: 'risk', label: 'Risk & B2B', icon: ShieldAlert },
       { id: 'audit', label: 'Audit Logs', icon: ShieldAlert },
       { id: 'roles', label: 'Roles & Permissions', icon: KeyRound },
       { id: 'security', label: 'Security Center', icon: Lock },
@@ -793,6 +796,7 @@ function AdminConsole({ user, onLogout }: { user: any; onLogout: () => void }) {
           {tab === 'lowstock' && <LowStockPanel />}
           {tab === 'broadcasts' && <BroadcastPanel onNotice={setNotice} />}
           {tab === 'health' && <PlatformHealthPanel />}
+          {tab === 'risk' && <RiskAndB2BPanel currentRole={user.role} onNotice={setNotice} />}
           {tab === 'roles' && <RolesPermissionsPanel />}
           {tab === 'security' && <SecurityCenterPanel currentRole={user.role} onNotice={setNotice} />}
         </Suspense>

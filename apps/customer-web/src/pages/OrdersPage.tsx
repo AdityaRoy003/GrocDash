@@ -213,7 +213,7 @@ export function OrdersPage() {
           <div className="space-y-4 text-sm">
             <div className="flex justify-between text-xs text-[#778078]">
               <div>
-                <div className="font-bold text-[#123C2A]">GrocDash Hyperlocal Retail</div>
+                <div className="font-bold text-[#123C2A]">GrocDash — Everyday Essentials. Delivered Smarter.</div>
                 <div>{invoiceOrder.storeName}</div>
               </div>
               <div className="text-right">

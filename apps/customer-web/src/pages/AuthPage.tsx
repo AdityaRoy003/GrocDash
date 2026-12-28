@@ -124,7 +124,7 @@ export function AuthPage() {
       </button>
       <div className="w-full max-w-md space-y-4">
         <div className="text-center mb-2">
-          <GrocDashLogo size="lg" subtitle="Groceries. Essentials. Delivered." className="mx-auto" />
+          <GrocDashLogo size="lg" subtitle="Everyday Essentials. Delivered Smarter." className="mx-auto" />
         </div>
 
         <Card className="p-6 space-y-4">

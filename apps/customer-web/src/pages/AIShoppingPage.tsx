@@ -2,11 +2,21 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useDispatch, useSelector } from 'react-redux';
-import { Sparkles, Send, ChefHat, Wallet, ShoppingBag, Mic, MicOff } from 'lucide-react';
+import { Sparkles, ChefHat, Wallet, ShoppingBag } from 'lucide-react';
 import { Badge, Button, Card, Input, StatusBanner } from '@grocdash/ui';
 import { formatINR } from '@grocdash/shared-types';
 import { api } from '../lib/api';
-import { pushToast, setCart, type RootState } from '../store';
+import {
+  appendAIMessage,
+  pushToast,
+  setAIConversationId,
+  setCart,
+  type RootState,
+} from '../store';
+import { AIOrbMini } from '../components/three/AIOrb3D';
+import { AIProductCarousel, type AIProductItem } from '../components/ai/AIProductCard';
+import { AIBasketBar } from '../components/ai/AIBasketBar';
+import { AIVoiceControls } from '../components/ai/AIVoicePanel';
 
 export function AIShoppingPage() {
   const [params, setParams] = useSearchParams();
@@ -16,19 +26,10 @@ export function AIShoppingPage() {
   const user = useSelector((s: RootState) => s.auth.user);
   const storeId = useSelector((s: RootState) => s.location.storeId);
 
-  // Chat state
-  const [messages, setMessages] = useState<Array<{ role: string; content: string; suggestedProducts?: any[]; recipes?: any[]; totalEstimatedPaise?: number; provider?: string }>>([
-    {
-      role: 'assistant',
-      content:
-        'Hi! I am GrocDash AI. Tell me what you need — e.g. "I need groceries for four people for one week under Rs. 2000", "Suggest healthy breakfast items", or "What can I cook with potatoes and tomatoes?" Every suggestion comes strictly from live store stock.',
-      provider: 'catalog-engine',
-    },
-  ]);
+  // Shared Redux conversation state (synchronized with floating AI popup!)
+  const { messages, conversationId } = useSelector((s: RootState) => s.ai);
   const [input, setInput] = useState('');
-  const [conversationId, setConversationId] = useState<string | undefined>();
   const [sending, setSending] = useState(false);
-  const [listening, setListening] = useState(false);
   const [voiceLang, setVoiceLang] = useState<'hinglish' | 'hi' | 'en'>('hinglish');
   const [voiceResult, setVoiceResult] = useState<any>(null);
   const [voiceLoading, setVoiceLoading] = useState(false);
@@ -63,27 +64,48 @@ export function AIShoppingPage() {
     if (!q) return;
     if (!user) {
       dispatch(pushToast({ message: 'Please log in to chat with GrocDash AI', tone: 'info' }));
-      return navigate('/auth');
+      return navigate('/auth?next=/ai-shopping');
     }
-    setMessages((m) => [...m, { role: 'user', content: q }]);
+    dispatch(appendAIMessage({ role: 'user', content: q }));
     setInput('');
     setSending(true);
     try {
       const res = await api.post<any>('/ai/chat', { message: q, conversationId, storeId });
-      setConversationId(res.data.conversationId);
-      setMessages((m) => [
-        ...m,
-        {
+      dispatch(setAIConversationId(res.data.conversationId));
+      dispatch(
+        appendAIMessage({
           role: 'assistant',
           content: res.data.reply,
           suggestedProducts: res.data.suggestedProducts,
           recipes: res.data.recipes,
           totalEstimatedPaise: res.data.totalEstimatedPaise,
           provider: res.data.provider,
-        },
-      ]);
+        })
+      );
     } catch (err: any) {
       dispatch(pushToast({ message: err.message, tone: 'error' }));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function findAlternatives(product: AIProductItem) {
+    setSending(true);
+    try {
+      const res = await api.get<AIProductItem[]>(
+        `/ai/alternatives/${product.productId}${storeId ? `?storeId=${storeId}` : ''}`
+      );
+      dispatch(
+        appendAIMessage({
+          role: 'assistant',
+          content: res.data.length
+            ? `Here are available alternatives similar to ${product.name}:`
+            : `No similar in-stock alternatives found right now for ${product.name}.`,
+          suggestedProducts: res.data,
+        })
+      );
+    } catch (err: any) {
+      dispatch(pushToast({ message: err.message || 'Could not load alternatives', tone: 'error' }));
     } finally {
       setSending(false);
     }
@@ -129,12 +151,6 @@ export function AIShoppingPage() {
     try {
       const res = await api.post<any>('/ai/voice-parse', { transcript: clean, language: voiceLang, storeId });
       setVoiceResult(res.data);
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window && res.data?.reply) {
-        const u = new SpeechSynthesisUtterance(res.data.reply);
-        u.lang = voiceLang === 'hi' ? 'hi-IN' : 'en-IN';
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(u);
-      }
     } catch (err: any) {
       dispatch(pushToast({ message: err.message, tone: 'error' }));
     } finally {
@@ -142,29 +158,17 @@ export function AIShoppingPage() {
     }
   }
 
-  function startVoiceInput() {
-    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRec) return dispatch(pushToast({ message: 'Voice input unavailable in this browser — type your Hindi/Hinglish phrase instead.', tone: 'info' }));
-    const rec = new SpeechRec();
-    rec.lang = voiceLang === 'hi' ? 'hi-IN' : 'en-IN';
-    setListening(true);
-    rec.onresult = (e: any) => {
-      const transcript = e.results?.[0]?.[0]?.transcript || '';
-      setInput(transcript);
-      setListening(false);
-      if (transcript) parseVoiceTranscript(transcript);
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    rec.start();
-  }
+  const lastAssistantText = [...messages].reverse().find((m) => m.role === 'assistant')?.content;
 
   return (
     <div className="max-w-6xl mx-auto px-4 pt-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <Badge tone="lime" className="mb-1"><Sparkles className="w-3 h-3" /> Grounded in Live Inventory</Badge>
-          <h1 className="text-2xl font-extrabold text-[#18251C]">AI Shopping Studio</h1>
+          <h1 className="text-2xl font-extrabold text-[#18251C] flex items-center gap-2.5">
+            <AIOrbMini size={28} active={sending || voiceLoading || budgetLoading} />
+            AI Shopping Studio
+          </h1>
         </div>
 
         <div className="flex bg-white rounded-2xl p-1 border border-[#123C2A]/10">
@@ -227,27 +231,12 @@ export function AIShoppingPage() {
                     )}
 
                     {msg.suggestedProducts && msg.suggestedProducts.length > 0 && (
-                      <div className="space-y-2 pt-2 border-t border-[#123C2A]/10">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {msg.suggestedProducts.map((p: any) => (
-                            <div key={p.variantSku} className="flex items-center gap-2.5 bg-white rounded-xl p-2 border border-[#123C2A]/8">
-                              <img src={p.image} alt="" className="h-10 w-10 rounded-lg object-cover bg-[#F4F6F1]" />
-                              <div className="min-w-0 flex-1">
-                                <div className="text-xs font-bold truncate">{p.name}</div>
-                                <div className="text-[11px] text-[#778078]">{p.unitLabel} • {formatINR(p.unitPricePaise)}</div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <span className="text-xs font-bold text-[#123C2A]">
-                            Est. total: {formatINR(msg.totalEstimatedPaise || 0)}
-                          </span>
-                          <Button size="xs" onClick={() => bulkAddToCart(msg.suggestedProducts!)}>
-                            <ShoppingBag className="w-3.5 h-3.5" /> Verify Stock & Add All to Cart
-                          </Button>
-                        </div>
-                      </div>
+                      <AIProductCarousel
+                        products={msg.suggestedProducts}
+                        totalEstimatedPaise={msg.totalEstimatedPaise}
+                        onAddAll={bulkAddToCart}
+                        onFindAlternatives={findAlternatives}
+                      />
                     )}
 
                     {msg.recipes && msg.recipes.length > 0 && (
@@ -301,52 +290,29 @@ export function AIShoppingPage() {
               </div>
             )}
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                sendChat();
-              }}
-              className="space-y-2 pt-3 border-t border-[#123C2A]/8"
-            >
-              <div className="flex items-center justify-between gap-2 text-[10px]">
-                <div className="flex items-center gap-1">
-                  {(['hinglish', 'hi', 'en'] as const).map((lng) => (
-                    <button
-                      key={lng}
-                      type="button"
-                      onClick={() => setVoiceLang(lng)}
-                      className={`px-2 py-0.5 rounded-full font-bold cursor-pointer ${
-                        voiceLang === lng ? 'bg-[#123C2A] text-[#A8E64C]' : 'bg-[#F4F6F1] text-[#556058]'
-                      }`}
-                    >
-                      {lng === 'hi' ? 'हिंदी' : lng === 'en' ? 'EN' : 'Hinglish'}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  disabled={voiceLoading}
-                  onClick={() => parseVoiceTranscript('Ek kilo aata, do litre doodh aur chini')}
-                  className="text-[#1f6a45] font-bold hover:underline cursor-pointer truncate"
-                >
-                  Try voice sample →
-                </button>
-              </div>
-              <div className="flex gap-2">
-                <input
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  placeholder={voiceLang === 'hi' ? 'बोलें या लिखें (जैसे: एक किलो आटा, दो लीटर दूध)...' : 'Ask AI or tap mic (e.g. "Ek kilo aata aur doodh")...'}
-                  className="flex-1 min-w-0 h-11 px-4 rounded-2xl bg-[#F4F6F1] border border-[#123C2A]/10 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#A8E64C]"
-                />
-                <Button type="button" variant="outline" onClick={startVoiceInput} aria-label="Voice input" className="shrink-0">
-                  {listening ? <MicOff className="w-4 h-4 text-red-500 animate-pulse" /> : <Mic className="w-4 h-4" />}
-                </Button>
-                <Button type="submit" loading={sending} className="shrink-0">
-                  <Send className="w-4 h-4" />
-                </Button>
-              </div>
-            </form>
+            <div className="space-y-2 pt-2 border-t border-[#123C2A]/8">
+              <AIBasketBar />
+              <AIVoiceControls
+                voiceLang={voiceLang}
+                onLangChange={setVoiceLang}
+                onConfirmTranscript={(text) => sendChat(text)}
+                lastAssistantText={lastAssistantText}
+                busy={sending || voiceLoading}
+                inputValue={input}
+                onInputChange={setInput}
+                onSubmit={() => sendChat()}
+                inputPlaceholder={voiceLang === 'hi' ? 'बोलें या लिखें (जैसे: एक किलो आटा, दो लीटर दूध)...' : 'Ask AI for products, budgets, or recipes...'}
+                inputClassName="flex-1 min-w-0 h-11 px-4 rounded-2xl bg-[#F4F6F1] border border-[#123C2A]/10 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#A8E64C]"
+              />
+              <button
+                type="button"
+                disabled={voiceLoading}
+                onClick={() => parseVoiceTranscript('Ek kilo aata, do litre doodh aur chini')}
+                className="text-[11px] text-[#1f6a45] font-bold hover:underline cursor-pointer"
+              >
+                Try Hinglish voice sample →
+              </button>
+            </div>
           </Card>
         </div>
       )}

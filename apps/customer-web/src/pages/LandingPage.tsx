@@ -178,7 +178,7 @@ export function LandingPage() {
           >
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-white/15 bg-white/5 backdrop-blur-md text-[11px] font-semibold uppercase tracking-[0.18em] text-[#A8E64C]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#A8E64C]" />
-              Groceries. Essentials. Delivered.
+              Everyday Essentials. Delivered Smarter.
             </div>
 
             <h1 className="text-4xl sm:text-5xl lg:text-[64px] font-extrabold tracking-[-0.03em] leading-[1.03]">
@@ -572,7 +572,7 @@ export function LandingPage() {
       <footer id="contact" className="bg-[#09251A] text-white/75 pt-16 pb-10 px-5">
         <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 pb-12 border-b border-white/10 text-sm">
           <div className="space-y-3">
-            <GrocDashLogo variant="dark" size="md" subtitle="Groceries. Essentials. Delivered." />
+            <GrocDashLogo variant="dark" size="md" subtitle="Everyday Essentials. Delivered Smarter." />
             <p className="text-xs text-white/60 leading-relaxed max-w-xs">
               A modern hyperlocal platform connecting customers, local stores, and delivery partners across India.
             </p>

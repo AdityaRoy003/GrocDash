@@ -103,7 +103,7 @@ export function App() {
         <QueryClientProvider client={queryClient}>
           <BrowserRouter>
             <Bootstrap>
-              <Suspense fallback={<SplashLoader subtitle="Groceries. Essentials. Delivered." />}>
+              <Suspense fallback={<SplashLoader subtitle="Everyday Essentials. Delivered Smarter." />}>
                 <Routes>
                   {/* Public cinematic landing page & delivery partner recruitment portal */}
                   <Route path="/" element={<LandingPage />} />

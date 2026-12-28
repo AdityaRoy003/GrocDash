@@ -16,6 +16,7 @@ import adminRoutes from './modules/admin.routes.js';
 import featuresRoutes from './modules/features.routes.js';
 import ecosystemRoutes from './modules/ecosystem.routes.js';
 import intelligenceRoutes from './modules/intelligence.routes.js';
+import enterpriseRoutes from './modules/enterprise.routes.js';
 import { publicRecruitmentRouter, adminRecruitmentRouter } from './modules/recruitment.routes.js';
 import { isLiveRazorpayConfigured } from './services/payment.service.js';
 import { requestTelemetryMiddleware } from './services/observability.service.js';
@@ -113,6 +114,7 @@ export function createApp() {
   app.use(`${env.API_PREFIX}`, featuresRoutes);
   app.use(`${env.API_PREFIX}`, ecosystemRoutes);
   app.use(`${env.API_PREFIX}`, intelligenceRoutes);
+  app.use(`${env.API_PREFIX}`, enterpriseRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

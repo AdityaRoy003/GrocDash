@@ -92,6 +92,59 @@ router.get(
   })
 );
 
+// Real in-stock alternatives for an AI-recommended product
+router.get(
+  '/ai/alternatives/:productId',
+  optionalAuth,
+  asyncHandler(async (req, res) => {
+    const source = await Product.findById(req.params.productId).lean();
+    if (!source) throw new AppError('Product not found', 404);
+    const storeId = req.query.storeId ? String(req.query.storeId) : undefined;
+    const candidates = await Product.find({
+      _id: { $ne: source._id },
+      categoryId: source.categoryId,
+      isActive: true,
+      deletedAt: null,
+    })
+      .populate('brandId', 'name')
+      .populate('categoryId', 'name')
+      .limit(12)
+      .lean();
+
+    const results: any[] = [];
+    for (const p of candidates) {
+      const v = p.variants?.[0];
+      if (!v) continue;
+      const inv = await Inventory.findOne({
+        ...(storeId ? { storeId } : {}),
+        productId: p._id,
+        variantSku: v.sku,
+        isAvailable: true,
+        availableQty: { $gt: 0 },
+      }).lean();
+      if (!inv) continue;
+      results.push({
+        productId: String(p._id),
+        variantSku: v.sku,
+        slug: p.slug,
+        name: p.name,
+        brand: (p as any).brandId?.name || 'GrocDash',
+        category: (p as any).categoryId?.name || 'Essentials',
+        quantity: 1,
+        unitPricePaise: inv.sellingPricePaise,
+        mrpPaise: inv.mrpPaise,
+        discountPercent: inv.mrpPaise > inv.sellingPricePaise ? Math.round(((inv.mrpPaise - inv.sellingPricePaise) / inv.mrpPaise) * 100) : 0,
+        availableQty: inv.availableQty,
+        inStock: true,
+        image: p.images?.[0] || `/api/v1/assets/product/${p.slug}.svg`,
+        unitLabel: v.label || p.unitLabel,
+      });
+      if (results.length >= 6) break;
+    }
+    res.json({ success: true, data: results });
+  })
+);
+
 // Smart Budget Mode
 router.post(
   '/ai/smart-budget',

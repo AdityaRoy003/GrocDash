@@ -7,3 +7,4 @@ export * from './Recruitment.js';
 export * from './RiderOps.js';
 export * from './StoreOps.js';
 export * from './Ecosystem.js';
+export * from './Enterprise.js';

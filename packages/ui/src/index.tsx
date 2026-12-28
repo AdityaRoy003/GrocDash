@@ -499,7 +499,9 @@ const SPLASH_KEYFRAMES = `
 }
 `;
 
-export function SplashLoader({ subtitle = 'Groceries. Essentials. Delivered.' }: { subtitle?: string }) {
+export const GROCDASH_TAGLINE = 'Everyday Essentials. Delivered Smarter.';
+
+export function SplashLoader({ subtitle = GROCDASH_TAGLINE }: { subtitle?: string }) {
   const [tilt, setTilt] = React.useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [bursting, setBursting] = React.useState(false);
   const [hintIdx, setHintIdx] = React.useState(0);

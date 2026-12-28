@@ -35,6 +35,8 @@ import { formatINR } from '@grocdash/shared-types';
 import type { RootState } from '../store';
 import { pushToast, removeToast, setLocation, setLocationModal } from '../store';
 import { api, APP_URLS, getSocket } from '../lib/api';
+import { AIOrbMini } from './three/AIOrb3D';
+import { AIAssistantPopup } from './AIAssistantPopup';
 
 function LocationModal() {
   const dispatch = useDispatch();
@@ -581,6 +583,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const cart = useSelector((s: RootState) => s.cart.summary);
   const bounceTick = useSelector((s: RootState) => s.cart.bounceTick);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [aiPopupOpen, setAiPopupOpen] = useState(false);
   const [markingRead, setMarkingRead] = useState(false);
   const [bouncing, setBouncing] = useState(false);
 
@@ -705,7 +708,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#123C2A]/8">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 h-[64px] sm:h-[70px] flex items-center gap-2 sm:gap-3 md:gap-5">
           <Link to="/shop" className="shrink-0">
-            <GrocDashLogo size="md" subtitle="Delivered Fresh" />
+            <GrocDashLogo size="md" subtitle="Everyday Essentials. Delivered Smarter." />
           </Link>
 
           {/* Location & ETA pill */}
@@ -785,7 +788,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
               { to: '/catalog?trending=true', label: 'Deals', icon: Tag },
               { to: '/ai-shopping', label: 'AI Shop', icon: Sparkles },
               { to: '/smart-basket', label: 'Smart', icon: RefreshCw },
-            ].map((item) => (
+            ].map((item) =>
+              item.to === '/ai-shopping' ? (
+                <button
+                  key={item.to}
+                  type="button"
+                  onClick={() => setAiPopupOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors text-[#556058] hover:bg-[#F4F6F1] hover:text-[#123C2A] cursor-pointer"
+                >
+                  <AIOrbMini size={16} active={aiPopupOpen} />
+                  {item.label}
+                </button>
+              ) : (
               <NavLink
                 key={item.to}
                 to={item.to}
@@ -799,7 +813,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <item.icon className="w-3.5 h-3.5" />
                 {item.label}
               </NavLink>
-            ))}
+              )
+            )}
           </div>
         </nav>
 
@@ -849,7 +864,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <footer className="hidden md:block bg-[#123C2A] text-white/80 mt-10">
         <div className="max-w-7xl mx-auto px-4 py-10 grid grid-cols-1 md:grid-cols-4 gap-8 text-sm">
           <div>
-            <GrocDashLogo variant="dark" size="md" subtitle="Groceries. Essentials. Delivered." />
+            <GrocDashLogo variant="dark" size="md" subtitle="Everyday Essentials. Delivered Smarter." />
             <p className="text-xs text-white/65 mt-3 leading-relaxed">
               Hyperlocal grocery delivery powered by honest store-based ETAs, AI shopping intelligence, collaborative Group Carts, and optimized 3D experiences.
             </p>
@@ -914,7 +929,23 @@ export function Layout({ children }: { children: React.ReactNode }) {
             { to: '/ai-shopping', label: 'AI Shop', icon: Sparkles },
             { to: '/smart-basket', label: 'Smart', icon: RefreshCw },
             { to: user ? '/profile' : '/auth', label: 'Account', icon: User },
-          ].map((item) => (
+          ].map((item) => {
+            if (item.to === '/ai-shopping') {
+              return (
+                <button
+                  key={item.to}
+                  type="button"
+                  onClick={() => setAiPopupOpen(true)}
+                  className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 cursor-pointer"
+                >
+                  <span className="-mt-4 p-0.5 rounded-full bg-white shadow-md">
+                    <AIOrbMini size={34} active={aiPopupOpen} />
+                  </span>
+                  <span className="font-extrabold text-[#123C2A]">{item.label}</span>
+                </button>
+              );
+            }
+            return (
             <NavLink
               key={item.to}
               to={item.to}
@@ -926,9 +957,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
               }
             >
               <item.icon className="w-5 h-5" />
-              {item.label}
+              <span>{item.label}</span>
             </NavLink>
-          ))}
+            );
+          })}
         </div>
       </nav>
       )}
@@ -943,6 +975,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         onReadOne={handleReadOne}
         markingRead={markingRead}
       />
+      <AIAssistantPopup open={aiPopupOpen} onClose={() => setAiPopupOpen(false)} />
       <ToastStack />
     </div>
   );

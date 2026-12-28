@@ -26,6 +26,7 @@ import {
   Moon,
   Sun,
   Layers,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, AreaChart, Area, XAxis, YAxis, Tooltip } from 'recharts';
 import { GrocDashLogo, Badge, Button, Card, ConfirmDialog, ErrorBoundary, FloatingToast, Input, Skeleton, SplashLoader, StatCard, StatusBanner } from '@grocdash/ui';
@@ -39,6 +40,7 @@ import { StaffPanel, NotificationsPanel, SettingsPanel } from './components/Staf
 const SuppliersPOPanel = React.lazy(() => import('./components/StoreOpsPanels').then((m) => ({ default: m.SuppliersPOPanel })));
 const AIInventoryPanel = React.lazy(() => import('./components/StoreOpsPanels').then((m) => ({ default: m.AIInventoryPanel })));
 const StoreTwinPanel = React.lazy(() => import('./components/StoreTwin3D').then((m) => ({ default: m.StoreTwinPanel })));
+const StockTransfersPanel = React.lazy(() => import('./components/StockTransfersPanel').then((m) => ({ default: m.StockTransfersPanel })));
 
 const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, retry: 1 } } });
 
@@ -108,7 +110,7 @@ function StoreLogin({ onLogin }: { onLogin: (user: any) => void }) {
 }
 
 const AuditMovementsPanel = React.lazy(() => import('./components/StoreOpsPanels').then((m) => ({ default: m.AuditMovementsPanel })));
-const VALID_STORE_TABS = ['overview', 'orders', 'inventory', 'batches', 'twin', 'suppliers', 'ai', 'analytics', 'employees', 'notifications', 'audit', 'settings'] as const;
+const VALID_STORE_TABS = ['overview', 'orders', 'inventory', 'batches', 'twin', 'transfers', 'suppliers', 'ai', 'analytics', 'employees', 'notifications', 'audit', 'settings'] as const;
 type StoreTab = (typeof VALID_STORE_TABS)[number];
 
 function getInitialStoreTab(): StoreTab {
@@ -193,6 +195,7 @@ function DashboardShell({ user, onLogout }: { user: any; onLogout: () => void })
     { id: 'inventory', label: 'Inventory & Pricing', icon: Boxes },
     { id: 'batches', label: 'Batches & Expiry', icon: CalendarClock },
     { id: 'twin', label: 'Digital Twin 3D', icon: Layers },
+    { id: 'transfers', label: 'Stock Transfers', icon: ArrowLeftRight },
     { id: 'suppliers', label: 'Suppliers & POs', icon: Truck },
     { id: 'ai', label: 'AI Inventory', icon: Sparkles },
     { id: 'analytics', label: 'Sales Analytics', icon: BarChart3 },
@@ -441,6 +444,7 @@ function DashboardShell({ user, onLogout }: { user: any; onLogout: () => void })
         </Suspense>
 
         {tab === 'twin' && <Suspense fallback={<Skeleton className="h-72" />}><StoreTwinPanel /></Suspense>}
+        {tab === 'transfers' && <Suspense fallback={<Skeleton className="h-48" />}><StockTransfersPanel onNotice={setLiveAlert} /></Suspense>}
         {tab === 'employees' && <StaffPanel onNotice={setLiveAlert} />}
         {tab === 'notifications' && <NotificationsPanel />}
         {tab === 'settings' && profile && <SettingsPanel profile={profile} onNotice={setLiveAlert} />}

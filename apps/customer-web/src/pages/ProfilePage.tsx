@@ -27,6 +27,7 @@ import { formatINR } from '@grocdash/shared-types';
 import { api, disconnectSocket } from '../lib/api';
 import { clearUser, pushToast, setCart, setUser, type RootState } from '../store';
 import { ProductCard } from '../components/ProductCard';
+import { RewardsAndDNAPanel } from '../components/RewardsAndDNAPanel';
 
 const SUPPORT_FAQS = [
   { q: 'How are delivery times calculated?', a: 'ETAs use your assigned store prep time, real road distance, and live rider availability — never arbitrary promises.' },
@@ -144,6 +145,7 @@ export function ProfilePage() {
 
   const navTabs = [
     { id: 'overview', label: 'Overview', icon: BarChart3 },
+    { id: 'rewards', label: 'Rewards & DNA', icon: Star },
     { id: 'wallet', label: 'Wallet', icon: Wallet },
     { id: 'addresses', label: 'Addresses', icon: MapPin },
     { id: 'wishlist', label: 'Wishlist', icon: Heart },
@@ -306,6 +308,8 @@ export function ProfilePage() {
             )}
           </Card>
         )}
+
+        {tab === 'rewards' && <RewardsAndDNAPanel />}
 
         {tab === 'addresses' && (
           <div className="space-y-3">

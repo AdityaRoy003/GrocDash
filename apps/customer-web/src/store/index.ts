@@ -109,10 +109,54 @@ const uiSlice = createSlice({
   },
 });
 
+export interface AIChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  suggestedProducts?: any[];
+  recipes?: any[];
+  totalEstimatedPaise?: number;
+  provider?: string;
+}
+
+const aiSlice = createSlice({
+  name: 'ai',
+  initialState: {
+    conversationId: undefined as string | undefined,
+    messages: [
+      {
+        role: 'assistant',
+        content:
+          'Hi! I am GrocDash AI. Tell me what you need or tap the mic to speak in English, हिंदी, or Hinglish — every suggestion comes strictly from live store stock.',
+        provider: 'catalog-engine',
+      },
+    ] as AIChatMessage[],
+  },
+  reducers: {
+    appendAIMessage(state, action: PayloadAction<AIChatMessage>) {
+      state.messages.push(action.payload);
+    },
+    setAIConversationId(state, action: PayloadAction<string | undefined>) {
+      state.conversationId = action.payload;
+    },
+    resetAIChat(state) {
+      state.conversationId = undefined;
+      state.messages = [
+        {
+          role: 'assistant',
+          content:
+            'New chat ready! Ask for healthy breakfast items, recipes, cheaper alternatives, or speak in English, हिंदी, or Hinglish.',
+          provider: 'catalog-engine',
+        },
+      ];
+    },
+  },
+});
+
 export const { setUser, clearUser } = authSlice.actions;
 export const { setLocation } = locationSlice.actions;
 export const { setCart, setCartDrawer, triggerCartBounce } = cartSlice.actions;
 export const { pushToast, removeToast, setLocationModal } = uiSlice.actions;
+export const { appendAIMessage, setAIConversationId, resetAIChat } = aiSlice.actions;
 
 export const store = configureStore({
   reducer: {
@@ -120,6 +164,7 @@ export const store = configureStore({
     location: locationSlice.reducer,
     cart: cartSlice.reducer,
     ui: uiSlice.reducer,
+    ai: aiSlice.reducer,
   },
 });
 

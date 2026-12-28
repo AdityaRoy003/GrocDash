@@ -5,11 +5,16 @@ import { escapeRegex } from '../utils/helpers.js';
 export interface SuggestedProductItem {
   productId: string;
   variantSku: string;
+  slug?: string;
   name: string;
+  brand?: string;
+  category?: string;
   quantity: number;
   unitPricePaise: number;
   mrpPaise: number;
+  discountPercent?: number;
   availableQty: number;
+  inStock?: boolean;
   image: string;
   unitLabel: string;
 }
@@ -88,9 +93,17 @@ export async function searchRealCatalogForAI(params: {
     ];
   }
 
-  let products = await Product.find(filter).limit(40).lean();
+  let products = await Product.find(filter)
+    .populate('brandId', 'name')
+    .populate('categoryId', 'name')
+    .limit(40)
+    .lean();
   if (products.length < 4) {
-    const fallback = await Product.find({ isActive: true, deletedAt: null, isBestseller: true }).limit(20).lean();
+    const fallback = await Product.find({ isActive: true, deletedAt: null, isBestseller: true })
+      .populate('brandId', 'name')
+      .populate('categoryId', 'name')
+      .limit(20)
+      .lean();
     const seen = new Set(products.map((p) => String(p._id)));
     for (const f of fallback) {
       if (!seen.has(String(f._id))) products.push(f);
@@ -118,14 +131,22 @@ export async function searchRealCatalogForAI(params: {
       continue;
     }
 
+    const discountPercent =
+      inv.mrpPaise > unitPrice ? Math.round(((inv.mrpPaise - unitPrice) / inv.mrpPaise) * 100) : 0;
+
     results.push({
       productId: String(p._id),
       variantSku: variant.sku,
+      slug: p.slug,
       name: p.name,
+      brand: (p as any).brandId?.name || 'GrocDash',
+      category: (p as any).categoryId?.name || 'Essentials',
       quantity: 1,
       unitPricePaise: unitPrice,
       mrpPaise: inv.mrpPaise,
+      discountPercent,
       availableQty: inv.availableQty,
+      inStock: inv.availableQty > 0,
       image: p.images?.[0] || `/api/v1/assets/product/${p.slug}.svg`,
       unitLabel: variant.label || p.unitLabel,
     });

@@ -91,7 +91,7 @@ export interface IStockMovement {
   storeId: Types.ObjectId;
   productId: Types.ObjectId;
   variantSku: string;
-  type: 'ADJUST' | 'PO_RECEIPT' | 'WRITEOFF' | 'BATCH_CREATE' | 'SALE' | 'RETURN';
+  type: 'ADJUST' | 'PO_RECEIPT' | 'WRITEOFF' | 'BATCH_CREATE' | 'SALE' | 'RETURN' | 'TRANSFER_IN' | 'TRANSFER_OUT';
   delta: number;
   qtyAfter: number;
   reason: string;
@@ -106,7 +106,7 @@ const StockMovementSchema = new Schema<IStockMovement>(
     variantSku: { type: String, required: true },
     type: {
       type: String,
-      enum: ['ADJUST', 'PO_RECEIPT', 'WRITEOFF', 'BATCH_CREATE', 'SALE', 'RETURN'],
+      enum: ['ADJUST', 'PO_RECEIPT', 'WRITEOFF', 'BATCH_CREATE', 'SALE', 'RETURN', 'TRANSFER_IN', 'TRANSFER_OUT'],
       required: true,
     },
     delta: { type: Number, required: true },
