@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { connectDB, disconnectDB } from '../config/db.js';
 import {
@@ -25,7 +26,8 @@ import {
 } from '../models/index.js';
 import { slugify } from '../utils/helpers.js';
 
-const DEMO_PASSWORD = 'Password@123';
+// Never hardcode credentials in source control; set SEED_DEMO_PASSWORD in local server/.env or let seed generate a random password.
+const DEMO_PASSWORD = process.env.SEED_DEMO_PASSWORD || `GD-${crypto.randomBytes(9).toString('base64url')}`;
 
 const CATEGORIES = [
   { name: 'Fruits & Vegetables', slug: 'fruits-vegetables', icon: '🥬', color: '#E3F5E1', sortOrder: 1 },
@@ -978,7 +980,10 @@ async function seed() {
   console.log(`  Brands: ${BRAND_NAMES.length}`);
   console.log(`  Products: ${createdProducts.length}`);
   console.log(`  Inventory SKUs: ${invBulk.length}`);
-  console.log(`  Demo Accounts (password: ${DEMO_PASSWORD}):`);
+  console.log(`  Seeded Accounts (password set via SEED_DEMO_PASSWORD or generated below — change after login):`);
+  if (!process.env.SEED_DEMO_PASSWORD) {
+    console.log(`    Generated seed password: ${DEMO_PASSWORD}`);
+  }
   console.log(`    SUPER_ADMIN:      superadmin@grocdash.in`);
   console.log(`    ADMIN:            admin@grocdash.in`);
   console.log(`    STORE_MANAGER:    store@grocdash.in`);

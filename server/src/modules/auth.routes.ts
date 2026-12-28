@@ -69,7 +69,7 @@ router.post(
   '/register',
   validate(registerSchema),
   asyncHandler(async (req, res) => {
-    const { name, email, phone, password, role } = req.body;
+    const { name, email, phone, password } = req.body;
     const existing = await User.findOne({ email }).lean();
     if (existing) throw new AppError('An account with this email already exists', 409);
 
@@ -78,9 +78,10 @@ router.post(
       if (phoneExists) throw new AppError('An account with this phone number already exists', 409);
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
-    // Restrict self-registration to safe non-admin roles only
-    const safeRole = role === 'STORE_MANAGER' || role === 'DELIVERY_PARTNER' ? role : 'CUSTOMER';
+    const passwordHash = await bcrypt.hash(password, 12);
+    // Strict privilege-escalation guard: public self-registration creates CUSTOMER accounts ONLY.
+    // Store Managers and Delivery Partners must be provisioned through Admin approval workflows.
+    const safeRole = 'CUSTOMER';
 
     const user = await User.create({
       name,
@@ -89,20 +90,9 @@ router.post(
       passwordHash,
       role: safeRole,
       isEmailVerified: env.DEMO_MODE,
-      riderProfile:
-        safeRole === 'DELIVERY_PARTNER'
-          ? {
-              vehicleType: 'EV',
-              verificationStatus: env.DEMO_MODE ? 'VERIFIED' : 'PENDING',
-              isOnline: false,
-              rating: 5.0,
-              totalDeliveries: 0,
-              earningsPaise: 0,
-            }
-          : undefined,
     });
 
-    await Wallet.create({ userId: user._id, balancePaise: env.DEMO_MODE && safeRole === 'CUSTOMER' ? 50000 : 0 });
+    await Wallet.create({ userId: user._id, balancePaise: env.DEMO_MODE ? 50000 : 0 });
 
     const payload = buildAuthPayload(user);
     const accessToken = signAccessToken(payload);
@@ -251,8 +241,14 @@ router.post(
   validate(verifyOtpSchema),
   asyncHandler(async (req, res) => {
     const { phone, otp } = req.body;
-    const user = await User.findOne({ phone }).select('+phoneOtp +phoneOtpExpiresAt +refreshTokens');
-    if (!user || !user.phoneOtp || user.phoneOtp !== otp || !user.phoneOtpExpiresAt || user.phoneOtpExpiresAt < new Date()) {
+    const user = await User.findOne({ phone, deletedAt: null }).select('+phoneOtp +phoneOtpExpiresAt +refreshTokens');
+    const otpMatches = (() => {
+      if (!user?.phoneOtp || typeof otp !== 'string') return false;
+      const a = Buffer.from(user.phoneOtp);
+      const b = Buffer.from(otp);
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    })();
+    if (!user || !user.isActive || !otpMatches || !user.phoneOtpExpiresAt || user.phoneOtpExpiresAt < new Date()) {
       throw new AppError('Invalid or expired OTP', 400);
     }
     user.isPhoneVerified = true;
@@ -276,7 +272,7 @@ router.post(
   validate(forgotPasswordSchema),
   asyncHandler(async (req, res) => {
     const { email } = req.body;
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email, deletedAt: null, isActive: true });
     let resetTokenPreview: string | undefined;
     if (user) {
       const token = crypto.randomBytes(24).toString('hex');
@@ -302,9 +298,11 @@ router.post(
     const user = await User.findOne({
       passwordResetToken: hashed,
       passwordResetExpiresAt: { $gt: new Date() },
+      deletedAt: null,
+      isActive: true,
     }).select('+passwordHash +passwordResetToken +passwordResetExpiresAt +refreshTokens');
     if (!user) throw new AppError('Reset token is invalid or expired', 400);
-    user.passwordHash = await bcrypt.hash(password, 10);
+    user.passwordHash = await bcrypt.hash(password, 12);
     user.passwordResetToken = undefined;
     user.passwordResetExpiresAt = undefined;
     user.refreshTokens = [];
@@ -431,7 +429,9 @@ router.post(
       const ok = await bcrypt.compare(String(currentPassword || ''), user.passwordHash);
       if (!ok) throw new AppError('Current password is incorrect', 400);
     }
-    user.passwordHash = await bcrypt.hash(String(newPassword), 10);
+    user.passwordHash = await bcrypt.hash(String(newPassword), 12);
+    // Invalidate all existing refresh tokens after a password change
+    user.refreshTokens = [];
     await user.save();
     res.json({ success: true, message: 'Password updated successfully.', data: { updated: true } });
   })

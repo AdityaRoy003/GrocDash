@@ -466,7 +466,10 @@ adminRecruitmentRouter.get(
     const { page, limit, skip } = parsePagination(req.query as Record<string, any>, 30, 100);
     const filter: any = {};
     if (req.query.status && req.query.status !== 'ALL') filter.applicationStatus = String(req.query.status);
-    if (req.query.city) filter.city = new RegExp(String(req.query.city).trim(), 'i');
+    if (req.query.city) {
+      const safeCity = String(req.query.city).trim().slice(0, 60).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.city = new RegExp(safeCity, 'i');
+    }
 
     const [docs, total, allCounts, activeDeliveryPartners] = await Promise.all([
       DeliveryPartnerApplication.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),

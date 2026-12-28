@@ -90,16 +90,6 @@ function StoreLogin({ onLogin }: { onLogin: (user: any) => void }) {
           <Input label="Password" type="password" placeholder="Enter your password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           <Button type="submit" size="lg" className="w-full" loading={loading}>Sign In to Store Portal</Button>
         </form>
-        <div className="text-[11px] text-[#778078] bg-[#F4F6F1] p-3 rounded-xl flex items-center justify-between gap-2">
-          <div>Demo: <strong>store@grocdash.in</strong></div>
-          <button
-            type="button"
-            onClick={() => { setEmail('store@grocdash.in'); setPassword('Password@123'); }}
-            className="font-bold text-[#123C2A] underline shrink-0 cursor-pointer"
-          >
-            Fill Demo
-          </button>
-        </div>
         <div className="text-center text-[11px] text-[#778078]">
           Want to list your local store?{' '}
           <a href={CUSTOMER_WEB_URL} className="font-bold text-[#123C2A] underline">Submit Partnership Enquiry →</a>

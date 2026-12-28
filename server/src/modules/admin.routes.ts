@@ -232,8 +232,20 @@ router.patch(
   authorize('SUPER_ADMIN', 'ADMIN'),
   asyncHandler(async (req, res) => {
     const { isActive, riderVerificationStatus } = req.body;
+    const targetUser = await User.findById(req.params.id).select('role isActive').lean();
+    if (!targetUser) throw new AppError('User not found', 404);
+    if (targetUser.role === 'SUPER_ADMIN' && req.user!.role !== 'SUPER_ADMIN') {
+      throw new AppError('Only a Super Admin can modify a Super Admin account', 403);
+    }
+    if (String(targetUser._id) === req.user!.userId && isActive === false) {
+      throw new AppError('You cannot suspend your own account', 400);
+    }
     const update: Record<string, unknown> = {};
-    if (typeof isActive === 'boolean') update.isActive = isActive;
+    if (typeof isActive === 'boolean') {
+      update.isActive = isActive;
+      // Revoke active refresh sessions immediately when suspending a user
+      if (!isActive) update.refreshTokens = [];
+    }
     if (riderVerificationStatus && ['PENDING', 'VERIFIED', 'REJECTED'].includes(riderVerificationStatus)) {
       update['riderProfile.verificationStatus'] = riderVerificationStatus;
     }
@@ -425,13 +437,19 @@ router.post(
   '/refunds/:id/process',
   authorize('SUPER_ADMIN', 'ADMIN'),
   asyncHandler(async (req, res) => {
-    const refund = await Refund.findById(req.params.id);
-    if (!refund || refund.status !== 'PENDING') throw new AppError('Pending refund not found', 404);
-
-    refund.status = 'PROCESSED';
-    refund.processedBy = req.user!.userId as any;
-    refund.providerRefundId = `rfnd_${Date.now()}`;
-    await refund.save();
+    // Atomic claim prevents concurrent double-refund wallet credits (race condition guard!)
+    const refund = await Refund.findOneAndUpdate(
+      { _id: req.params.id, status: 'PENDING' },
+      {
+        $set: {
+          status: 'PROCESSED',
+          processedBy: req.user!.userId as any,
+          providerRefundId: `rfnd_${Date.now()}`,
+        },
+      },
+      { new: true }
+    );
+    if (!refund) throw new AppError('Pending refund not found or already processed', 409);
 
     // Credit customer GrocDash Wallet ledger atomically
     const wallet = await Wallet.findOneAndUpdate(
@@ -520,13 +538,25 @@ router.post(
   '/zones',
   authorize('SUPER_ADMIN', 'ADMIN'),
   asyncHandler(async (req, res) => {
-    const { storeId, ...zoneData } = req.body;
-    const cleanPincodes = Array.isArray(zoneData.pincodes)
-      ? zoneData.pincodes.map((p: unknown) => String(p).trim()).filter(Boolean)
+    const { storeId, name, city, state, pincodes, center, radiusKm, baseDeliveryFeePaise, freeDeliveryThresholdPaise, platformFeePaise, surgeMultiplier, isActive } = req.body;
+    const cleanPincodes = Array.isArray(pincodes)
+      ? pincodes.map((p: unknown) => String(p).trim()).filter((p: string) => /^\d{6}$/.test(p))
       : [];
+    if (!name || !cleanPincodes.length) {
+      throw new AppError('Zone name and at least one valid 6-digit pincode are required', 400);
+    }
     const zone = await DeliveryZone.create({
-      ...zoneData,
+      name: String(name).trim().slice(0, 80),
+      city: String(city || name).trim().slice(0, 60),
+      state: String(state || 'India').trim().slice(0, 60),
       pincodes: cleanPincodes,
+      center: center && Number.isFinite(center.lat) && Number.isFinite(center.lng) ? { lat: Number(center.lat), lng: Number(center.lng) } : { lat: 12.9716, lng: 77.5946 },
+      radiusKm: Number.isFinite(Number(radiusKm)) ? Math.max(1, Math.min(100, Number(radiusKm))) : 6,
+      baseDeliveryFeePaise: Math.max(0, Number(baseDeliveryFeePaise) || 2500),
+      freeDeliveryThresholdPaise: Math.max(0, Number(freeDeliveryThresholdPaise) || 39900),
+      platformFeePaise: platformFeePaise !== undefined ? Math.max(0, Number(platformFeePaise) || 0) : 500,
+      surgeMultiplier: Math.max(1, Math.min(5, Number(surgeMultiplier) || 1)),
+      isActive: isActive !== false,
     });
     if (storeId && cleanPincodes.length) {
       await Store.findByIdAndUpdate(storeId, {

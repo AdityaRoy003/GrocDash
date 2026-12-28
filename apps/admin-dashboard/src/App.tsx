@@ -75,8 +75,8 @@ const RiskAndB2BPanel = React.lazy(() => import('./components/EnterpriseExpansio
 const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 20_000, retry: 1 } } });
 
 function AdminLogin({ onLogin }: { onLogin: (u: any) => void }) {
-  const [email, setEmail] = useState('superadmin@grocdash.in');
-  const [password, setPassword] = useState('Password@123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -101,14 +101,13 @@ function AdminLogin({ onLogin }: { onLogin: (u: any) => void }) {
         <GrocDashLogo size="lg" subtitle="Enterprise Admin" className="mx-auto" />
         {err && <StatusBanner tone="red">{err}</StatusBanner>}
         <form onSubmit={submit} className="space-y-3">
-          <Input label="Admin Email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          <Input label="Password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+          <Input label="Admin Email" type="email" placeholder="Enter your admin email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Input label="Password" type="password" placeholder="Enter your password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           <Button type="submit" size="lg" className="w-full" loading={loading}>Sign In to Command Center</Button>
         </form>
-        <div className="text-[11px] text-[#778078] bg-[#F4F6F1] p-3 rounded-xl">
-          SUPER_ADMIN: <strong>superadmin@grocdash.in</strong> / <strong>Password@123</strong><br />
-          ADMIN: <strong>admin@grocdash.in</strong> / <strong>Password@123</strong>
-        </div>
+        <p className="text-[11px] text-center text-[#778078]">
+          Authorized personnel only. All admin sessions and sensitive actions are audited.
+        </p>
       </Card>
     </div>
   );

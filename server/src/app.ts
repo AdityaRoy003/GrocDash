@@ -25,11 +25,14 @@ export function createApp() {
   const app = express();
 
   app.set('trust proxy', 1);
+  app.disable('x-powered-by');
 
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
       contentSecurityPolicy: false,
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+      hsts: env.isProd ? { maxAge: 31536000, includeSubDomains: true } : false,
     })
   );
 
@@ -37,7 +40,9 @@ export function createApp() {
     cors({
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
-        if (env.CLIENT_URLS.includes(origin) || origin.endsWith('.vercel.app') || /^http:\/\/localhost:\d+$/.test(origin)) {
+        if (env.CLIENT_URLS.includes(origin)) return callback(null, true);
+        // Never allow wildcard *.vercel.app or localhost origins in production!
+        if (!env.isProd && (origin.endsWith('.vercel.app') || /^http:\/\/localhost:\d+$/.test(origin))) {
           return callback(null, true);
         }
         return callback(new Error('Not allowed by CORS'));
@@ -74,8 +79,19 @@ export function createApp() {
       legacyHeaders: false,
       message: { success: false, message: 'Too many authentication attempts. Please try again shortly.' },
     });
+    const strictCredentialLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 20,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { success: false, message: 'Too many attempts. Please wait 15 minutes before trying again.' },
+    });
     app.use(env.API_PREFIX, limiter);
     app.use(`${env.API_PREFIX}/auth`, authLimiter);
+    app.use(`${env.API_PREFIX}/auth/login`, strictCredentialLimiter);
+    app.use(`${env.API_PREFIX}/auth/otp`, strictCredentialLimiter);
+    app.use(`${env.API_PREFIX}/auth/forgot-password`, strictCredentialLimiter);
+    app.use(`${env.API_PREFIX}/auth/reset-password`, strictCredentialLimiter);
   }
 
   // Health & integration status endpoint (transparent about demo vs live adapters)

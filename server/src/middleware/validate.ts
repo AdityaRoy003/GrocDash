@@ -26,7 +26,7 @@ export function sanitizeNoSql(obj: unknown): void {
   }
   const record = obj as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (key.startsWith('$') || key.includes('.')) {
+    if (key.startsWith('$') || key.includes('.') || key === '__proto__' || key === 'constructor' || key === 'prototype') {
       delete record[key];
       continue;
     }

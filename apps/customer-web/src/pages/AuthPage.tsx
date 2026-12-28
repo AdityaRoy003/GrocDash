@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { ArrowLeft } from 'lucide-react';
 import { GrocDashLogo, Button, Card, Input, StatusBanner } from '@grocdash/ui';
-import { api, isDemoMode } from '../lib/api';
+import { api } from '../lib/api';
 import { clearGuestCart, getGuestItems } from '../lib/guestCart';
 import { pushToast, setCart, setUser } from '../store';
 
@@ -96,18 +96,6 @@ export function AuthPage() {
     }
   }
 
-  async function quickDemoLogin(email: string) {
-    setLoading(true);
-    try {
-      const res = await api.post<any>('/auth/login', { email, password: 'Password@123' });
-      await finishAuth(res.data);
-    } catch (err: any) {
-      dispatch(pushToast({ message: err.message, tone: 'error' }));
-    } finally {
-      setLoading(false);
-    }
-  }
-
   return (
     <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-[#F4F6F1] relative">
       <button
@@ -191,22 +179,6 @@ export function AuthPage() {
             </form>
           )}
         </Card>
-
-        {isDemoMode && (
-          <Card className="p-4 space-y-2.5">
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#778078]">
-              Development Demo Accounts (Password@123)
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <Button size="xs" variant="secondary" onClick={() => quickDemoLogin('customer@grocdash.in')}>
-                Customer (Ananya)
-              </Button>
-              <Button size="xs" variant="outline" onClick={() => quickDemoLogin('customer2@grocdash.in')}>
-                Customer 2 (Siddharth)
-              </Button>
-            </div>
-          </Card>
-        )}
       </div>
     </div>
   );

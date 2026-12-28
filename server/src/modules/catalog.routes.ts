@@ -330,7 +330,7 @@ router.get(
   '/products/suggestions',
   optionalAuth,
   asyncHandler(async (req, res) => {
-    const q = String(req.query.q || '').trim();
+    const q = String(req.query.q || '').trim().slice(0, 60);
     const trendingSearches = ['Milk', 'Atta', 'Paneer', 'Eggs', 'Banana', 'Curd', 'Cold Coffee', 'Potato'];
 
     let recentSearches: string[] = [];
@@ -344,8 +344,11 @@ router.get(
     }
 
     const safe = escapeRegex(q);
-    // Build slightly typo-tolerant regex (allow missing/wrong vowel/single char)
-    const fuzzyPattern = q.length >= 4 ? q.split('').join('.{0,1}') : safe;
+    // ReDoS-safe bounded fuzzy matching: escape EVERY character and cap fuzzy length at 12 chars
+    const fuzzyPattern =
+      q.length >= 4 && q.length <= 12
+        ? q.split('').map((ch) => escapeRegex(ch)).join('.?')
+        : safe;
 
     const [products, categories, brands] = await Promise.all([
       Product.find({

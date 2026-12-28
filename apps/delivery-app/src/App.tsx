@@ -106,17 +106,6 @@ function RiderLogin({ onLogin }: { onLogin: (u: any) => void }) {
             <Button type="submit" size="lg" className="w-full" loading={loading}>Set Password</Button>
           </form>
         )}
-
-        <div className="text-[11px] text-[#778078] bg-[#F4F6F1] p-3 rounded-xl flex items-center justify-between gap-2">
-          <div>Demo Rider: <strong>rider@grocdash.in</strong></div>
-          <button
-            type="button"
-            onClick={() => { setMode('login'); setEmail('rider@grocdash.in'); setPassword('Password@123'); }}
-            className="font-bold text-[#123C2A] underline shrink-0 cursor-pointer"
-          >
-            Fill Demo
-          </button>
-        </div>
       </Card>
     </div>
   );
