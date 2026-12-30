@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "dev": "vite --port 5176",
-    "build": "vite build",
+    "build": "npm --prefix ../../packages/shared-types run build && npm --prefix ../../packages/api-client run build && vite build",
     "preview": "vite preview --port 5176",
     "typecheck": "tsc --noEmit"
   },
