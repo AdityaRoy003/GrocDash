@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import type { UserRole } from '@grocdash/shared-types';
+import { ROLE_PERMISSIONS, type Permission, type UserRole } from '@grocdash/shared-types';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/helpers.js';
 
@@ -78,6 +78,20 @@ export function authorize(...allowedRoles: UserRole[]) {
     }
     if (!allowedRoles.includes(req.user.role)) {
       return next(new AppError('Forbidden: insufficient permissions for this action', 403));
+    }
+    return next();
+  };
+}
+
+export function requirePermission(...required: Permission[]) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.user) {
+      return next(new AppError('Authentication required', 401));
+    }
+    const granted = ROLE_PERMISSIONS[req.user.role] || [];
+    const hasAll = required.every((p) => granted.includes(p));
+    if (!hasAll) {
+      return next(new AppError('Forbidden: missing required permission for this action', 403));
     }
     return next();
   };

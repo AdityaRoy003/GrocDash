@@ -1120,18 +1120,54 @@ router.get(
   '/security/overview',
   authorize('SUPER_ADMIN', 'ADMIN'),
   asyncHandler(async (_req, res) => {
-    const [adminUsers, recentLogins, failedLogins, sensitiveActions] = await Promise.all([
+    const since24h = new Date(Date.now() - 86_400_000);
+    const [adminUsers, recentLogins, failedLogins, failedLogins24h, tokenReuseAlerts, lockedAccounts, sessionAgg, sensitiveActions] = await Promise.all([
       User.find({ role: { $in: ['SUPER_ADMIN', 'ADMIN', 'SUPPORT_AGENT'] }, deletedAt: null })
-        .select('name email role isActive updatedAt')
+        .select('name email role isActive mfaEnabled updatedAt')
         .lean(),
       AuditLog.find({ action: 'AUTH_LOGIN' }).sort({ createdAt: -1 }).limit(20).lean(),
-      AuditLog.countDocuments({ action: { $regex: /FAIL/i } }),
-      AuditLog.find({ action: { $in: ['PLATFORM_CONFIG_UPDATE', 'USER_STATUS_UPDATE', 'STORE_UPDATE', 'ADMIN_ORDER_CANCELLED', 'ADMIN_ASSIGN_RIDER'] } })
+      AuditLog.countDocuments({ action: { $regex: /AUTH_LOGIN_FAILED|AUTH_ACCOUNT_LOCKED|AUTH_TOKEN_REUSE_DETECTED|FAIL/i } }),
+      AuditLog.countDocuments({ action: { $in: ['AUTH_LOGIN_FAILED', 'AUTH_ACCOUNT_LOCKED'] }, createdAt: { $gte: since24h } }),
+      AuditLog.countDocuments({ action: 'AUTH_TOKEN_REUSE_DETECTED' }),
+      User.countDocuments({ lockUntil: { $gt: new Date() }, deletedAt: null }),
+      User.aggregate([
+        { $match: { deletedAt: null } },
+        { $project: { cnt: { $size: { $ifNull: ['$refreshTokens', []] } } } },
+        { $group: { _id: null, total: { $sum: '$cnt' } } },
+      ]),
+      AuditLog.find({
+        action: {
+          $in: [
+            'PLATFORM_CONFIG_UPDATE',
+            'USER_STATUS_UPDATE',
+            'STORE_UPDATE',
+            'ADMIN_ORDER_CANCELLED',
+            'ADMIN_ASSIGN_RIDER',
+            'SESSION_REVOKED',
+            'AUTH_ACCOUNT_LOCKED',
+            'AUTH_TOKEN_REUSE_DETECTED',
+            'RIDER_GPS_MISMATCH',
+          ],
+        },
+      })
         .sort({ createdAt: -1 })
-        .limit(25)
+        .limit(30)
         .lean(),
     ]);
-    res.json({ success: true, data: { adminUsers, recentLogins, failedLogins, sensitiveActions } });
+    res.json({
+      success: true,
+      data: {
+        adminUsers,
+        recentLogins,
+        failedLogins,
+        failedLogins24h,
+        tokenReuseAlerts,
+        lockedAccounts,
+        activeSessionsCount: sessionAgg[0]?.total || 0,
+        mfaAdoptedCount: adminUsers.filter((u: any) => Boolean(u.mfaEnabled)).length,
+        sensitiveActions,
+      },
+    });
   })
 );
 

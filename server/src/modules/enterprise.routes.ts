@@ -218,7 +218,12 @@ router.post(
   authorize('STORE_MANAGER', 'ADMIN', 'SUPER_ADMIN'),
   asyncHandler(async (req, res) => {
     const { fromStoreId, toStoreId, items = [], notes } = req.body;
-    const src = fromStoreId || req.user!.storeId;
+    const isAdmin = req.user!.role === 'ADMIN' || req.user!.role === 'SUPER_ADMIN';
+    // Strict store isolation: store managers may ONLY initiate transfers from their own assigned store
+    const src = isAdmin ? (fromStoreId || req.user!.storeId) : req.user!.storeId;
+    if (!isAdmin && fromStoreId && String(fromStoreId) !== String(req.user!.storeId)) {
+      throw new AppError('Forbidden: you can only transfer inventory out of your assigned store.', 403);
+    }
     if (!src || !toStoreId || String(src) === String(toStoreId) || !Array.isArray(items) || !items.length) {
       throw new AppError('Valid source store, destination store, and at least one item are required.', 400);
     }
@@ -253,29 +258,69 @@ router.patch(
   authorize('STORE_MANAGER', 'ADMIN', 'SUPER_ADMIN'),
   asyncHandler(async (req, res) => {
     const nextStatus = String(req.body.status || '');
+    const allowedTransitions: Record<string, string[]> = {
+      REQUESTED: ['APPROVED', 'CANCELLED'],
+      APPROVED: ['DISPATCHED', 'CANCELLED'],
+      DISPATCHED: ['RECEIVED'],
+      RECEIVED: [],
+      CANCELLED: [],
+    };
     const transfer = await StockTransfer.findById(req.params.id);
     if (!transfer) throw new AppError('Transfer not found', 404);
 
-    if (nextStatus === 'DISPATCHED' && ['REQUESTED', 'APPROVED'].includes(transfer.status)) {
+    const isAdmin = req.user!.role === 'ADMIN' || req.user!.role === 'SUPER_ADMIN';
+    if (
+      !isAdmin &&
+      String(transfer.fromStoreId) !== String(req.user!.storeId) &&
+      String(transfer.toStoreId) !== String(req.user!.storeId)
+    ) {
+      throw new AppError('Forbidden: transfer does not belong to your store.', 403);
+    }
+    if (!(allowedTransitions[transfer.status] || []).includes(nextStatus)) {
+      throw new AppError(`Invalid transfer status transition from ${transfer.status} to ${nextStatus}`, 409);
+    }
+
+    if (nextStatus === 'DISPATCHED') {
+      if (!isAdmin && String(transfer.fromStoreId) !== String(req.user!.storeId)) {
+        throw new AppError('Only the source store or an Admin can dispatch a transfer.', 403);
+      }
+      // Atomic stock decrement: fail fast with 409 if ANY item has insufficient stock (no phantom inventory!)
+      const decremented: Array<{ productId: any; variantSku: string; quantity: number; qtyAfter: number }> = [];
       for (const it of transfer.items) {
         const updated = await Inventory.findOneAndUpdate(
           { storeId: transfer.fromStoreId, productId: it.productId, variantSku: it.variantSku, availableQty: { $gte: it.quantity } },
           { $inc: { availableQty: -it.quantity } },
           { new: true }
         );
+        if (!updated) {
+          // Roll back already decremented items in this batch
+          for (const prev of decremented) {
+            await Inventory.findOneAndUpdate(
+              { storeId: transfer.fromStoreId, productId: prev.productId, variantSku: prev.variantSku },
+              { $inc: { availableQty: prev.quantity } }
+            );
+          }
+          throw new AppError(`Insufficient stock in source store for ${it.productName || it.variantSku}`, 409);
+        }
+        decremented.push({ productId: it.productId, variantSku: it.variantSku, quantity: it.quantity, qtyAfter: updated.availableQty });
+      }
+      for (const d of decremented) {
         await StockMovement.create({
           storeId: transfer.fromStoreId,
-          productId: it.productId,
-          variantSku: it.variantSku,
+          productId: d.productId,
+          variantSku: d.variantSku,
           type: 'TRANSFER_OUT',
-          delta: -it.quantity,
-          qtyAfter: updated?.availableQty ?? 0,
+          delta: -d.quantity,
+          qtyAfter: d.qtyAfter,
           reason: `Dispatched transfer ${transfer.transferNumber}`,
           actorId: req.user!.userId,
         });
       }
       transfer.dispatchedAt = new Date();
-    } else if (nextStatus === 'RECEIVED' && transfer.status === 'DISPATCHED') {
+    } else if (nextStatus === 'RECEIVED') {
+      if (!isAdmin && String(transfer.toStoreId) !== String(req.user!.storeId)) {
+        throw new AppError('Only the destination store or an Admin can confirm receipt.', 403);
+      }
       for (const it of transfer.items) {
         const updated = await Inventory.findOneAndUpdate(
           { storeId: transfer.toStoreId, productId: it.productId, variantSku: it.variantSku },
@@ -357,13 +402,17 @@ router.patch(
   authenticate,
   authorize('SUPER_ADMIN', 'ADMIN'),
   asyncHandler(async (req, res) => {
+    const allowedStatuses = ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'];
+    if (!allowedStatuses.includes(String(req.body.verificationStatus || ''))) {
+      throw new AppError('Invalid verificationStatus value', 400);
+    }
     const doc = await BusinessAccount.findByIdAndUpdate(
       req.params.id,
       {
         $set: {
           verificationStatus: req.body.verificationStatus,
-          reviewNotes: req.body.reviewNotes,
-          ...(typeof req.body.monthlySpendingLimitPaise === 'number'
+          ...(typeof req.body.reviewNotes === 'string' ? { reviewNotes: req.body.reviewNotes.slice(0, 500) } : {}),
+          ...(typeof req.body.monthlySpendingLimitPaise === 'number' && Number.isFinite(req.body.monthlySpendingLimitPaise)
             ? { monthlySpendingLimitPaise: Math.max(0, req.body.monthlySpendingLimitPaise) }
             : {}),
         },

@@ -31,10 +31,21 @@ export function createApp() {
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
       contentSecurityPolicy: false,
+      frameguard: { action: 'deny' },
       referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
       hsts: env.isProd ? { maxAge: 31536000, includeSubDomains: true } : false,
     })
   );
+
+  // Additional hardening headers & prevent caching of sensitive auth/admin JSON responses
+  app.use((req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(), payment=(), usb=(), interest-cohort=()');
+    if (req.path.startsWith(`${env.API_PREFIX}/auth`) || req.path.startsWith(`${env.API_PREFIX}/admin`)) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Pragma', 'no-cache');
+    }
+    next();
+  });
 
   app.use(
     cors({

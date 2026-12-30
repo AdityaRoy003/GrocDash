@@ -334,9 +334,12 @@ export function SecurityCenterPanel({ currentRole, onNotice }: { currentRole: st
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-        <StatCard label="Admin / Support Accounts" value={data?.adminUsers?.length ?? 0} icon={<ShieldCheck className="w-5 h-5" />} accent="green" />
-        <StatCard label="Recent Logins Recorded" value={data?.recentLogins?.length ?? 0} accent="lime" />
-        <StatCard label="Failed Auth Events" value={data?.failedLogins ?? 0} icon={<ShieldAlert className="w-5 h-5" />} accent="red" />
+        <StatCard label="Privileged Accounts" value={data?.adminUsers?.length ?? 0} sublabel={`MFA enabled: ${data?.mfaAdoptedCount ?? 0}`} icon={<ShieldCheck className="w-5 h-5" />} accent="green" />
+        <StatCard label="Active Sessions" value={data?.activeSessionsCount ?? 0} sublabel={`Recent logins: ${data?.recentLogins?.length ?? 0}`} accent="lime" />
+        <StatCard label="Failed Auth (24h)" value={data?.failedLogins24h ?? 0} sublabel={`All-time: ${data?.failedLogins ?? 0}`} icon={<ShieldAlert className="w-5 h-5" />} accent="red" />
+        <StatCard label="Locked Accounts" value={data?.lockedAccounts ?? 0} accent="amber" />
+        <StatCard label="Token Reuse Alerts" value={data?.tokenReuseAlerts ?? 0} accent="red" />
+        <StatCard label="Audit Security Events" value={data?.sensitiveActions?.length ?? 0} sublabel="Live MongoDB AuditLog" accent="green" />
       </div>
 
       <Card className="p-5 space-y-3">

@@ -17,6 +17,10 @@ export interface IUser {
   passwordResetExpiresAt?: Date;
   phoneOtp?: string;
   phoneOtpExpiresAt?: Date;
+  phoneOtpAttempts?: number;
+  failedLoginAttempts?: number;
+  lockUntil?: Date;
+  mfaEnabled?: boolean;
   dietaryPreferences: string[];
   substitutionPreference?: SubstitutionPreference;
   recentSearches: string[];
@@ -55,6 +59,10 @@ const UserSchema = new Schema<IUser>(
     passwordResetExpiresAt: { type: Date, select: false },
     phoneOtp: { type: String, select: false },
     phoneOtpExpiresAt: { type: Date, select: false },
+    phoneOtpAttempts: { type: Number, default: 0, select: false },
+    failedLoginAttempts: { type: Number, default: 0, select: false },
+    lockUntil: { type: Date, select: false },
+    mfaEnabled: { type: Boolean, default: false },
     dietaryPreferences: { type: [String], default: [] },
     substitutionPreference: { type: String, enum: SUBSTITUTION_PREFERENCES, default: 'SIMILAR_BRAND' },
     recentSearches: { type: [String], default: [] },

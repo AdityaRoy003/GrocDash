@@ -127,15 +127,44 @@ router.post(
   validate(loginSchema),
   asyncHandler(async (req, res) => {
     const { email, password } = req.body;
-    const user = await User.findOne({ email, deletedAt: null }).select('+passwordHash +refreshTokens');
+    const user = await User.findOne({ email, deletedAt: null }).select('+passwordHash +refreshTokens +failedLoginAttempts +lockUntil');
     if (!user || !user.isActive) {
       throw new AppError('Invalid email or password', 401);
     }
+    if (user.lockUntil && user.lockUntil > new Date()) {
+      const waitMin = Math.max(1, Math.ceil((user.lockUntil.getTime() - Date.now()) / 60000));
+      throw new AppError(`Account temporarily locked due to repeated failed attempts. Try again in ${waitMin} minute(s).`, 423);
+    }
     const ok = await bcrypt.compare(password, user.passwordHash);
     if (!ok) {
-      throw new AppError('Invalid email or password', 401);
+      const nextAttempts = (user.failedLoginAttempts || 0) + 1;
+      const shouldLock = nextAttempts >= 5;
+      await User.findByIdAndUpdate(user._id, {
+        $set: {
+          failedLoginAttempts: shouldLock ? 0 : nextAttempts,
+          ...(shouldLock ? { lockUntil: new Date(Date.now() + 15 * 60 * 1000) } : {}),
+        },
+      });
+      await writeAuditLog({
+        actorId: String(user._id),
+        actorEmail: user.email,
+        actorRole: user.role,
+        action: shouldLock ? 'AUTH_ACCOUNT_LOCKED' : 'AUTH_LOGIN_FAILED',
+        entity: 'User',
+        entityId: String(user._id),
+        metadata: { attempts: nextAttempts },
+        ipAddress: req.ip,
+      });
+      throw new AppError(
+        shouldLock
+          ? 'Too many failed attempts. Account locked for 15 minutes.'
+          : 'Invalid email or password',
+        shouldLock ? 423 : 401
+      );
     }
 
+    user.failedLoginAttempts = 0;
+    user.lockUntil = undefined;
     const payload = buildAuthPayload(user);
     const accessToken = signAccessToken(payload);
     const refreshToken = signRefreshToken(payload);
@@ -180,8 +209,26 @@ router.post(
     }
 
     const user = await User.findById(decoded.userId).select('+refreshTokens');
-    if (!user || !user.isActive || !user.refreshTokens.includes(incomingToken)) {
+    if (!user || !user.isActive || user.deletedAt) {
       throw new AppError('Refresh token revoked', 401);
+    }
+    // Refresh-token REUSE detection: if a cryptographically valid refresh token is no longer
+    // in the user's active token list, assume theft/replay and revoke ALL sessions immediately.
+    if (!user.refreshTokens.includes(incomingToken)) {
+      user.refreshTokens = [];
+      await user.save();
+      res.clearCookie('gd_access_token');
+      res.clearCookie('gd_refresh_token');
+      await writeAuditLog({
+        actorId: String(user._id),
+        actorEmail: user.email,
+        actorRole: user.role,
+        action: 'AUTH_TOKEN_REUSE_DETECTED',
+        entity: 'User',
+        entityId: String(user._id),
+        ipAddress: req.ip,
+      });
+      throw new AppError('Session invalidated due to token reuse. Please sign in again.', 401);
     }
 
     const payload = buildAuthPayload(user);
@@ -211,6 +258,42 @@ router.post(
   })
 );
 
+router.get(
+  '/sessions',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const user = await User.findById(req.user!.userId).select('+refreshTokens mfaEnabled').lean();
+    if (!user) throw new AppError('User not found', 404);
+    res.json({
+      success: true,
+      data: {
+        activeSessionCount: user.refreshTokens?.length || 0,
+        mfaEnabled: Boolean(user.mfaEnabled),
+      },
+    });
+  })
+);
+
+router.post(
+  '/logout-all',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    await User.findByIdAndUpdate(req.user!.userId, { $set: { refreshTokens: [] } });
+    res.clearCookie('gd_access_token');
+    res.clearCookie('gd_refresh_token');
+    await writeAuditLog({
+      actorId: req.user!.userId,
+      actorEmail: req.user!.email,
+      actorRole: req.user!.role,
+      action: 'AUTH_LOGOUT_ALL',
+      entity: 'User',
+      entityId: req.user!.userId,
+      ipAddress: req.ip,
+    });
+    res.json({ success: true, data: { loggedOutAll: true } });
+  })
+);
+
 router.post(
   '/otp/request',
   validate(requestOtpSchema),
@@ -218,7 +301,10 @@ router.post(
     const { phone } = req.body;
     const otp = generateOtp(6);
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-    await User.findOneAndUpdate({ phone }, { phoneOtp: otp, phoneOtpExpiresAt: expiresAt });
+    await User.findOneAndUpdate(
+      { phone, deletedAt: null, isActive: true },
+      { phoneOtp: otp, phoneOtpExpiresAt: expiresAt, phoneOtpAttempts: 0 }
+    );
 
     if (env.DEMO_MODE) {
       console.log(`[OTP-DEV] Phone ${phone} => OTP ${otp}`);
@@ -241,16 +327,30 @@ router.post(
   validate(verifyOtpSchema),
   asyncHandler(async (req, res) => {
     const { phone, otp } = req.body;
-    const user = await User.findOne({ phone, deletedAt: null }).select('+phoneOtp +phoneOtpExpiresAt +refreshTokens');
+    const user = await User.findOne({ phone, deletedAt: null }).select('+phoneOtp +phoneOtpExpiresAt +phoneOtpAttempts +refreshTokens');
     const otpMatches = (() => {
       if (!user?.phoneOtp || typeof otp !== 'string') return false;
       const a = Buffer.from(user.phoneOtp);
       const b = Buffer.from(otp);
       return a.length === b.length && crypto.timingSafeEqual(a, b);
     })();
-    if (!user || !user.isActive || !otpMatches || !user.phoneOtpExpiresAt || user.phoneOtpExpiresAt < new Date()) {
+    if (!user || !user.isActive || !user.phoneOtp || !user.phoneOtpExpiresAt || user.phoneOtpExpiresAt < new Date()) {
       throw new AppError('Invalid or expired OTP', 400);
     }
+    if (!otpMatches) {
+      const nextTries = (user.phoneOtpAttempts || 0) + 1;
+      if (nextTries >= 5) {
+        user.phoneOtp = undefined;
+        user.phoneOtpExpiresAt = undefined;
+        user.phoneOtpAttempts = 0;
+        await user.save();
+        throw new AppError('Too many invalid OTP attempts. Please request a new OTP.', 429);
+      }
+      user.phoneOtpAttempts = nextTries;
+      await user.save();
+      throw new AppError('Invalid or expired OTP', 400);
+    }
+    user.phoneOtpAttempts = 0;
     user.isPhoneVerified = true;
     user.phoneOtp = undefined;
     user.phoneOtpExpiresAt = undefined;

@@ -10,6 +10,60 @@ export const USER_ROLES = [
 
 export type UserRole = (typeof USER_ROLES)[number];
 
+export const PERMISSIONS = [
+  'users.read',
+  'users.update',
+  'orders.read',
+  'orders.update',
+  'orders.cancel',
+  'inventory.read',
+  'inventory.update',
+  'pricing.manage',
+  'payments.read',
+  'refunds.approve',
+  'delivery.assign',
+  'delivery.update',
+  'analytics.read',
+  'staff.manage',
+  'permissions.manage',
+  'audit.read',
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number];
+
+export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
+  SUPER_ADMIN: PERMISSIONS,
+  ADMIN: [
+    'users.read',
+    'users.update',
+    'orders.read',
+    'orders.update',
+    'orders.cancel',
+    'inventory.read',
+    'inventory.update',
+    'pricing.manage',
+    'payments.read',
+    'refunds.approve',
+    'delivery.assign',
+    'analytics.read',
+    'staff.manage',
+    'audit.read',
+  ],
+  SUPPORT_AGENT: ['users.read', 'orders.read', 'payments.read', 'audit.read'],
+  STORE_MANAGER: [
+    'orders.read',
+    'orders.update',
+    'inventory.read',
+    'inventory.update',
+    'pricing.manage',
+    'analytics.read',
+    'staff.manage',
+  ],
+  STORE_STAFF: ['orders.read', 'orders.update', 'inventory.read', 'inventory.update'],
+  DELIVERY_PARTNER: ['orders.read', 'delivery.update'],
+  CUSTOMER: ['orders.read', 'orders.cancel'],
+};
+
 export const ORDER_STATUSES = [
   'CREATED',
   'PAYMENT_PENDING',

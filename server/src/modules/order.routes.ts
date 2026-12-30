@@ -599,35 +599,45 @@ router.post(
   '/:id/cancel',
   authenticate,
   asyncHandler(async (req, res) => {
-    const order = await Order.findOne({ _id: req.params.id, customerId: req.user!.userId });
-    if (!order) throw new AppError('Order not found', 404);
     const cancellable: OrderStatus[] = ['CREATED', 'PAYMENT_PENDING', 'PAYMENT_CONFIRMED', 'ACCEPTED'];
-    if (!cancellable.includes(order.status)) {
-      throw new AppError(`Order cannot be cancelled after it reaches ${order.status}`, 409);
+    const reason = String(req.body?.reason || 'Cancelled by customer').slice(0, 200);
+
+    // Atomic status transition prevents double-restock / double-refund under concurrent requests!
+    const previousOrder = await Order.findOneAndUpdate(
+      { _id: req.params.id, customerId: req.user!.userId, status: { $in: cancellable } },
+      {
+        $set: { status: 'CANCELLED', cancellationReason: reason },
+        $push: {
+          statusHistory: {
+            status: 'CANCELLED',
+            timestamp: new Date(),
+            note: reason,
+            actorId: req.user!.userId as any,
+            actorRole: 'CUSTOMER',
+          },
+        },
+      },
+      { new: false }
+    );
+    if (!previousOrder) {
+      const exists = await Order.findOne({ _id: req.params.id, customerId: req.user!.userId }).select('status').lean();
+      if (!exists) throw new AppError('Order not found', 404);
+      throw new AppError(`Order cannot be cancelled after it reaches ${exists.status}`, 409);
     }
 
-    const reason = String(req.body?.reason || 'Cancelled by customer').slice(0, 200);
-    const wasPendingPayment = order.status === 'PAYMENT_PENDING' || order.status === 'CREATED';
-
+    const wasPendingPayment = previousOrder.status === 'PAYMENT_PENDING' || previousOrder.status === 'CREATED';
     if (wasPendingPayment) {
-      await releaseReservationsForOrder(String(order._id), 'RELEASED');
+      await releaseReservationsForOrder(String(previousOrder._id), 'RELEASED');
     } else {
       await restockOrderItems(
-        String(order.storeId),
-        order.items.map((i) => ({ productId: String(i.productId), variantSku: i.variantSku, quantity: i.quantity }))
+        String(previousOrder.storeId),
+        previousOrder.items.map((i) => ({ productId: String(i.productId), variantSku: i.variantSku, quantity: i.quantity }))
       );
-      await Store.findByIdAndUpdate(order.storeId, { $inc: { currentActiveOrders: -1 } });
+      await Store.findByIdAndUpdate(previousOrder.storeId, { $inc: { currentActiveOrders: -1 } });
     }
 
-    order.status = 'CANCELLED';
-    order.cancellationReason = reason;
-    order.statusHistory.push({
-      status: 'CANCELLED',
-      timestamp: new Date(),
-      note: reason,
-      actorId: req.user!.userId as any,
-      actorRole: 'CUSTOMER',
-    });
+    const order = await Order.findById(previousOrder._id);
+    if (!order) throw new AppError('Order not found', 404);
 
     if (order.paymentStatus === 'CAPTURED') {
       order.refundAmountPaise = order.pricing.grandTotalPaise;
@@ -646,9 +656,8 @@ router.post(
         type: 'REFUND',
         link: `/orders/${order._id}`,
       });
+      await order.save();
     }
-
-    await order.save();
     await writeAuditLog({
       actorId: req.user!.userId,
       actorRole: 'CUSTOMER',
@@ -710,8 +719,20 @@ router.post(
     if (order.paymentStatus !== 'CAPTURED') {
       throw new AppError('No captured payment available to refund', 400);
     }
+    const existingPending = await Refund.exists({ orderId: order._id, status: 'PENDING' });
+    if (existingPending) {
+      throw new AppError('A refund request is already pending for this order.', 409);
+    }
+    const maxRefundable = Math.max(0, order.pricing.grandTotalPaise - (order.refundAmountPaise || 0));
+    if (maxRefundable <= 0) {
+      throw new AppError('This order has already been fully refunded.', 409);
+    }
     const reason = String(req.body?.reason || 'Customer requested refund').slice(0, 300);
-    const amountPaise = Math.min(order.pricing.grandTotalPaise, Number(req.body?.amountPaise) || order.pricing.grandTotalPaise);
+    const requested = req.body?.amountPaise !== undefined ? Number(req.body.amountPaise) : maxRefundable;
+    if (!Number.isFinite(requested) || requested <= 0) {
+      throw new AppError('Refund amount must be a positive number.', 400);
+    }
+    const amountPaise = Math.min(maxRefundable, Math.round(requested));
 
     const refund = await Refund.create({
       orderId: order._id,
