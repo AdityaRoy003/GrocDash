@@ -133,14 +133,22 @@ router.post(
     const variant = product.variants.find((v) => v.sku === variantSku) || product.variants[0];
     if (!variant) throw new AppError('Variant SKU not found', 404);
 
+    const safeQty = Math.min(100000, Math.max(0, Math.round(Number(availableQty) || 0)));
+    const safeThreshold = Math.min(10000, Math.max(0, Math.round(Number(lowStockThreshold) || 6)));
+    const rawMrp = mrpPaise !== undefined ? Math.round(Number(mrpPaise)) : variant.mrpPaise;
+    const rawSell = sellingPricePaise !== undefined ? Math.round(Number(sellingPricePaise)) : variant.sellingPricePaise;
+    if (!Number.isFinite(rawMrp) || rawMrp < 100 || !Number.isFinite(rawSell) || rawSell < 100) {
+      throw new AppError('MRP and selling price must be at least ₹1 (100 paise)', 400);
+    }
+
     const inv = await Inventory.findOneAndUpdate(
       { storeId, productId, variantSku: variant.sku },
       {
-        availableQty: Math.max(0, Number(availableQty) || 0),
+        availableQty: safeQty,
         reservedQty: 0,
-        lowStockThreshold: Math.max(0, Number(lowStockThreshold) || 6),
-        mrpPaise: Number(mrpPaise) || variant.mrpPaise,
-        sellingPricePaise: Number(sellingPricePaise) || variant.sellingPricePaise,
+        lowStockThreshold: safeThreshold,
+        mrpPaise: rawMrp,
+        sellingPricePaise: rawSell,
         aisle: String(aisle || 'A1').toUpperCase().slice(0, 8),
         isAvailable: true,
       },
@@ -184,15 +192,34 @@ router.post(
   authorize('STORE_MANAGER', 'ADMIN', 'SUPER_ADMIN'),
   asyncHandler(async (req, res) => {
     const storeId = await resolveStoreId(req);
-    const batch = await InventoryBatch.findOne({ _id: req.params.batchId, storeId });
-    if (!batch) throw new AppError('Batch not found', 404);
-    const qty = Math.min(batch.remainingQty, Math.max(1, Number(req.body.qty) || batch.remainingQty));
-    batch.remainingQty -= qty;
-    await batch.save();
-    await Inventory.findOneAndUpdate(
-      { storeId, productId: batch.productId, variantSku: batch.variantSku },
-      { $inc: { availableQty: -qty } }
+    const existingBatch = await InventoryBatch.findOne({ _id: req.params.batchId, storeId }).lean();
+    if (!existingBatch) throw new AppError('Batch not found', 404);
+    const reqQty = Math.round(Number(req.body.qty) || existingBatch.remainingQty);
+    if (!Number.isFinite(reqQty) || reqQty < 1) {
+      throw new AppError('Write-off quantity must be at least 1', 400);
+    }
+    const qty = Math.min(existingBatch.remainingQty, reqQty);
+    if (qty < 1) throw new AppError('Batch already has zero remaining quantity', 409);
+
+    // Atomic batch decrement prevents concurrent double write-offs!
+    const batch = await InventoryBatch.findOneAndUpdate(
+      { _id: req.params.batchId, storeId, remainingQty: { $gte: qty } },
+      { $inc: { remainingQty: -qty } },
+      { new: true }
     );
+    if (!batch) throw new AppError('Batch quantity changed concurrently. Refresh and retry.', 409);
+
+    const updatedInv = await Inventory.findOneAndUpdate(
+      { storeId, productId: batch.productId, variantSku: batch.variantSku, availableQty: { $gte: qty } },
+      { $inc: { availableQty: -qty } },
+      { new: true }
+    );
+    if (!updatedInv) {
+      await Inventory.findOneAndUpdate(
+        { storeId, productId: batch.productId, variantSku: batch.variantSku },
+        { $set: { availableQty: 0 } }
+      );
+    }
     await StockMovement.create({
       storeId,
       productId: batch.productId,

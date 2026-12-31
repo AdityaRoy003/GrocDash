@@ -401,6 +401,10 @@ router.post(
     if (!gc) throw new AppError('Group cart not found or already closed', 404);
 
     const { productId, variantSku, quantity = 1 } = req.body;
+    const safeQty = Math.round(Number(quantity));
+    if (!Number.isFinite(safeQty) || safeQty < 1 || safeQty > 50) {
+      throw new AppError('Quantity must be an integer between 1 and 50', 400);
+    }
     const product = await Product.findById(productId).lean();
     if (!product) throw new AppError('Product not found', 404);
     const variant = product.variants.find((v) => v.sku === variantSku) || product.variants[0];
@@ -410,14 +414,14 @@ router.post(
       (i) => String(i.productId) === String(productId) && i.variantSku === variant.sku && String(i.addedBy) === req.user!.userId
     );
     if (idx >= 0) {
-      gc.items[idx].quantity += Number(quantity);
+      gc.items[idx].quantity = Math.min(50, gc.items[idx].quantity + safeQty);
     } else {
       gc.items.push({
         productId: product._id,
         variantSku: variant.sku,
         addedBy: req.user!.userId as any,
         addedByName: req.user!.name,
-        quantity: Number(quantity),
+        quantity: safeQty,
         unitPricePaise: inv?.sellingPricePaise ?? variant.sellingPricePaise,
         name: product.name,
         image: product.images?.[0] || '',
@@ -486,12 +490,12 @@ router.post(
       const idx = cart.items.findIndex(
         (ci) => String(ci.productId) === String(item.productId) && ci.variantSku === item.variantSku
       );
-      if (idx >= 0) cart.items[idx].quantity += item.quantity;
+      if (idx >= 0) cart.items[idx].quantity = Math.min(50, cart.items[idx].quantity + Math.max(1, item.quantity));
       else
         cart.items.push({
           productId: item.productId,
           variantSku: item.variantSku,
-          quantity: item.quantity,
+          quantity: Math.min(50, Math.max(1, item.quantity)),
           savedForLater: false,
           addedAt: new Date(),
         } as any);

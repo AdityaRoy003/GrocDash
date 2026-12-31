@@ -51,6 +51,7 @@ export function ProfilePage() {
   const [addrForm, setAddrForm] = useState({ label: 'HOME', line1: '', landmark: '', city: 'Bengaluru', state: 'Karnataka', pincode: '560038', lat: 12.9762, lng: 77.6485 });
   const [deleteAddrTarget, setDeleteAddrTarget] = useState<any>(null);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [logoutAllOpen, setLogoutAllOpen] = useState(false);
   const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
   const [pwMsg, setPwMsg] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
@@ -72,6 +73,7 @@ export function ProfilePage() {
   const { data: tickets } = useQuery({ queryKey: ['support-tickets'], enabled: Boolean(user) && tab === 'support', queryFn: async () => (await api.get<any[]>('/support-tickets')).data });
   const { data: analytics } = useQuery({ queryKey: ['customer-analytics'], enabled: Boolean(user), queryFn: async () => (await api.get<any>('/analytics/customer')).data });
   const { data: addresses } = useQuery({ queryKey: ['addresses'], enabled: Boolean(user) && tab === 'addresses', queryFn: async () => (await api.get<any[]>('/auth/addresses')).data });
+  const { data: sessionsInfo } = useQuery({ queryKey: ['auth-sessions'], enabled: Boolean(user) && tab === 'settings', queryFn: async () => (await api.get<any>('/auth/sessions')).data });
 
   if (!user) {
     return (
@@ -83,6 +85,15 @@ export function ProfilePage() {
 
   async function handleLogout() {
     await api.post('/auth/logout').catch(() => {});
+    api.clearTokens();
+    disconnectSocket();
+    dispatch(clearUser());
+    dispatch(setCart(null));
+    navigate('/');
+  }
+
+  async function handleLogoutAll() {
+    await api.post('/auth/logout-all').catch(() => {});
     api.clearTokens();
     disconnectSocket();
     dispatch(clearUser());
@@ -647,6 +658,25 @@ export function ProfilePage() {
                 <Button size="xs" variant="danger" onClick={() => setLogoutOpen(true)}>Log out</Button>
               </div>
             </Card>
+
+            <Card className="p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-extrabold text-[#123C2A] text-sm">Active Sessions & Devices</h3>
+                  <p className="text-xs text-[#556058] mt-0.5">
+                    {sessionsInfo
+                      ? `${sessionsInfo.activeSessionCount} active signed-in session(s) on your account.`
+                      : 'Check active sessions across your devices.'}
+                  </p>
+                </div>
+                <Badge tone={sessionsInfo?.mfaEnabled ? 'lime' : 'neutral'}>
+                  {sessionsInfo?.mfaEnabled ? 'MFA On' : 'Password Protected'}
+                </Badge>
+              </div>
+              <Button size="sm" variant="outline" className="text-red-600 border-red-200 hover:bg-red-50" onClick={() => setLogoutAllOpen(true)}>
+                <LogOut className="w-4 h-4" /> Log out of all devices
+              </Button>
+            </Card>
           </div>
         )}
       </div>
@@ -709,6 +739,15 @@ export function ProfilePage() {
         description="You can sign back in anytime with your email, phone OTP, or password."
         confirmLabel="Log Out"
         onConfirm={handleLogout}
+      />
+
+      <ConfirmDialog
+        open={logoutAllOpen}
+        onClose={() => setLogoutAllOpen(false)}
+        title="Log out of ALL devices?"
+        description="Immediately revokes every active refresh token on phones, tablets, and browsers signed into your account."
+        confirmLabel="Log Out All Devices"
+        onConfirm={handleLogoutAll}
       />
     </div>
   );
