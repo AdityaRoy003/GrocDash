@@ -203,7 +203,7 @@ export function ProfilePage() {
           <button
             type="button"
             onClick={() => setLogoutOpen(true)}
-            className="shrink-0 md:w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap text-red-600 hover:bg-red-50 cursor-pointer"
+            className="hidden md:flex w-full items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap text-red-600 hover:bg-red-50 cursor-pointer"
           >
             <LogOut className="w-4 h-4 shrink-0" /> Log out
           </button>
@@ -280,6 +280,21 @@ export function ProfilePage() {
                 </div>
               </Card>
             )}
+
+            {/* Zepto-style prominent Log Out card at the bottom of the Account section */}
+            <div className="pt-1 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setLogoutOpen(true)}
+                className="w-full h-12 rounded-2xl bg-white border border-red-200 hover:bg-red-50 active:scale-[0.99] text-red-600 font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                Log Out
+              </button>
+              <p className="text-center text-[10px] font-semibold tracking-wider uppercase text-[#778078]">
+                GrocDash — Everyday Essentials. Delivered Smarter.
+              </p>
+            </div>
           </>
         )}
 
