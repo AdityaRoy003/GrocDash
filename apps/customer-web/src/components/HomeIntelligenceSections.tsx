@@ -69,7 +69,9 @@ export function LiveOrderBanner() {
               <span className="text-xs font-extrabold tracking-tight truncate">
                 Order #{order.orderNumber}
               </span>
-              <Badge tone="lime">{statusLabel}</Badge>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-[#A8E64C] text-[#09251A] whitespace-nowrap">
+                {statusLabel}
+              </span>
             </div>
             <div className="text-[11px] text-white/75 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span>{order.storeName || 'Assigned store'}</span>

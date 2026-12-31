@@ -72,7 +72,8 @@ function LocationModal() {
   async function checkPincode(code: string, lat?: number, lng?: number, preferredStoreId?: string, labelOverride?: string) {
     setChecking(true);
     try {
-      const parts: string[] = [`pincode=${encodeURIComponent(code)}`];
+      const parts: string[] = [];
+      if (code) parts.push(`pincode=${encodeURIComponent(code)}`);
       if (lat !== undefined && lng !== undefined) {
         parts.push(`lat=${lat}`, `lng=${lng}`);
       }
@@ -84,8 +85,8 @@ function LocationModal() {
       if (res.data.serviceable) {
         dispatch(
           setLocation({
-            label: labelOverride || res.data.zoneName || `${code}, ${res.data.city || ''}`.trim(),
-            pincode: code,
+            label: labelOverride || res.data.zoneName || (code ? `${code}, ${res.data.city || ''}` : res.data.city || 'Detected area').trim(),
+            pincode: code || res.data.zonePincode || current.pincode,
             lat: lat ?? res.data.zoneCenter?.lat ?? current.lat ?? 12.9762,
             lng: lng ?? res.data.zoneCenter?.lng ?? current.lng ?? 77.6485,
             storeId: res.data.storeId,
@@ -121,7 +122,8 @@ function LocationModal() {
       return;
     }
     navigator.geolocation.getCurrentPosition(
-      (pos) => checkPincode(pincode || '560038', pos.coords.latitude, pos.coords.longitude),
+      // Send pure GPS coords without stale saved pincode so another city's GPS never matches an old pincode!
+      (pos) => checkPincode('', pos.coords.latitude, pos.coords.longitude),
       () => dispatch(pushToast({ message: 'Location permission denied. Enter pincode manually.', tone: 'info' }))
     );
   }
@@ -850,8 +852,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {!isFocusPage && (
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#123C2A]/8">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 h-[64px] sm:h-[70px] flex items-center gap-2 sm:gap-3 md:gap-5">
-          <Link to="/shop" className="shrink-0">
-            <GrocDashLogo size="md" subtitle="Everyday Essentials. Delivered Smarter." />
+          <Link to="/shop" className="shrink-0 min-w-0">
+            <GrocDashLogo size="sm" className="sm:hidden" />
+            <GrocDashLogo size="md" subtitle="Everyday Essentials. Delivered Smarter." className="hidden sm:inline-flex" />
           </Link>
 
           {/* Location & ETA pill */}

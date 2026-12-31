@@ -52,7 +52,8 @@ export async function resolveNearestServiceableStore(params: {
       const dist = haversineDistanceKm(params.location, s.location);
       const withinRadius = dist <= (s.serviceRadiusKm || 8);
       const pinMatch = params.pincode ? s.serviceablePincodes?.includes(params.pincode) : false;
-      if (!withinRadius && !pinMatch) continue;
+      // Never accept a store > 40 km away purely via a stale pincode (prevents 6000-min ETAs!)
+      if (!withinRadius && !(pinMatch && dist <= 40)) continue;
       if (dist < bestScore) {
         bestScore = dist;
         selectedStore = s;
@@ -82,7 +83,8 @@ export async function resolveNearestServiceableStore(params: {
   }
 
   if (selectedStore && params.location && !matchedZone) {
-    distanceKm = haversineDistanceKm(params.location, selectedStore.location);
+    const rawDist = haversineDistanceKm(params.location, selectedStore.location);
+    distanceKm = rawDist <= 40 ? rawDist : 2.4;
   }
 
   if (!selectedStore) {

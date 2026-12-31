@@ -155,7 +155,7 @@ export function HomePage() {
       <section>
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-lg sm:text-xl font-extrabold text-[#17231B]">Shop by category</h2>
-          <Link to="/catalog" className="text-xs font-bold text-[#123C2A] hover:underline inline-flex items-center gap-1">
+          <Link to="/catalog" className="text-xs font-bold text-[#123C2A] hover:underline inline-flex items-center gap-1 whitespace-nowrap shrink-0">
             View all <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -208,7 +208,7 @@ export function HomePage() {
             <h2 className="text-xl font-extrabold text-[#18251C]">Bestsellers near you</h2>
             <p className="text-xs text-[#778078]">Most ordered everyday essentials from your local store</p>
           </div>
-          <Link to="/catalog?bestseller=true" className="text-xs font-bold text-[#123C2A] hover:underline">See all</Link>
+          <Link to="/catalog?bestseller=true" className="text-xs font-bold text-[#123C2A] hover:underline whitespace-nowrap shrink-0">See all</Link>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
           {isLoading
@@ -429,7 +429,7 @@ export function HomePage() {
         <section>
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-extrabold text-[#18251C]">New arrivals</h2>
-            <Link to="/catalog?sort=newest" className="text-xs font-bold text-[#123C2A] hover:underline">See all</Link>
+            <Link to="/catalog?sort=newest" className="text-xs font-bold text-[#123C2A] hover:underline whitespace-nowrap shrink-0">See all</Link>
           </div>
           <div className="flex overflow-x-auto no-scrollbar gap-3 pb-1 -mx-1 px-1 lg:grid lg:grid-cols-5 lg:gap-3.5 lg:overflow-visible">
             {data.newArrivals.slice(0, 5).map((p: any) => (

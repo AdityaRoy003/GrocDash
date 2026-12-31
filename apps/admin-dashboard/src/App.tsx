@@ -504,7 +504,7 @@ function AdminConsole({ user, onLogout }: { user: any; onLogout: () => void }) {
         {/* Top Command Header */}
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <button type="button" onClick={() => setMobileMenu(true)} aria-label="Open menu" className="lg:hidden h-10 w-10 rounded-xl bg-white border border-[#123C2A]/12 flex items-center justify-center shrink-0 cursor-pointer">
+            <button type="button" onClick={() => { setNotifOpen(false); setMobileMenu(true); }} aria-label="Open menu" className="lg:hidden h-10 w-10 rounded-xl bg-white border border-[#123C2A]/12 flex items-center justify-center shrink-0 cursor-pointer">
               <Menu className="w-5 h-5 text-[#123C2A]" />
             </button>
             <div className="min-w-0">
@@ -554,38 +554,46 @@ function AdminConsole({ user, onLogout }: { user: any; onLogout: () => void }) {
             </button>
 
             {notifOpen && (
-              <div className="absolute right-0 top-11 z-50 w-80 max-w-[90vw] bg-white rounded-2xl shadow-2xl border border-[#123C2A]/12 overflow-hidden">
-                <div className="px-4 py-3 border-b border-[#123C2A]/8 flex items-center justify-between text-xs">
-                  <span className="font-extrabold text-[#123C2A]">Alerts ({unreadNotifs})</span>
-                  {unreadNotifs > 0 && (
-                    <button type="button" onClick={markAllNotifsRead} className="inline-flex items-center gap-1 font-bold text-[#123C2A] hover:underline cursor-pointer">
-                      <CheckCheck className="w-3.5 h-3.5" /> Mark all read
-                    </button>
-                  )}
-                </div>
-                <div className="max-h-72 overflow-y-auto divide-y divide-[#123C2A]/6 text-xs">
-                  {!(notifData?.notifications || []).length ? (
-                    <div className="p-6 text-center text-[#778078]">No alerts yet.</div>
-                  ) : (
-                    notifData.notifications.slice(0, 10).map((n: any) => (
-                      <button
-                        key={n._id}
-                        type="button"
-                        onClick={() => markOneNotifRead(n)}
-                        className={`w-full text-left p-3 transition-colors cursor-pointer ${
-                          n.isRead ? 'hover:bg-[#F4F6F1]/70' : 'bg-[#A8E64C]/12 hover:bg-[#A8E64C]/22'
-                        }`}
-                      >
-                        <div className="font-bold text-[#123C2A] flex items-center gap-1.5">
-                          {!n.isRead && <span className="h-2 w-2 rounded-full bg-[#399918] shrink-0" />}
-                          <span>{n.title}</span>
-                        </div>
-                        <div className="text-[11px] text-[#556058] mt-0.5 line-clamp-2">{n.message}</div>
+              <>
+                <div className="sm:hidden fixed inset-0 z-30 bg-black/30" onClick={() => setNotifOpen(false)} />
+                <div className="fixed inset-x-3 top-28 sm:inset-x-auto sm:absolute sm:right-0 sm:top-11 z-40 sm:w-80 bg-white rounded-2xl shadow-2xl border border-[#123C2A]/12 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-[#123C2A]/8 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-extrabold text-[#123C2A]">Alerts ({unreadNotifs})</span>
+                    <div className="flex items-center gap-2">
+                      {unreadNotifs > 0 && (
+                        <button type="button" onClick={markAllNotifsRead} className="inline-flex items-center gap-1 font-bold text-[#123C2A] hover:underline cursor-pointer">
+                          <CheckCheck className="w-3.5 h-3.5" /> Mark all read
+                        </button>
+                      )}
+                      <button type="button" onClick={() => setNotifOpen(false)} aria-label="Close alerts" className="sm:hidden p-1 rounded-lg hover:bg-[#F4F6F1] text-[#556058] cursor-pointer">
+                        <X className="w-4 h-4" />
                       </button>
-                    ))
-                  )}
+                    </div>
+                  </div>
+                  <div className="max-h-[60vh] sm:max-h-72 overflow-y-auto divide-y divide-[#123C2A]/6 text-xs">
+                    {!(notifData?.notifications || []).length ? (
+                      <div className="p-6 text-center text-[#778078]">No alerts yet.</div>
+                    ) : (
+                      notifData.notifications.slice(0, 10).map((n: any) => (
+                        <button
+                          key={n._id}
+                          type="button"
+                          onClick={() => markOneNotifRead(n)}
+                          className={`w-full text-left p-3 transition-colors cursor-pointer ${
+                            n.isRead ? 'hover:bg-[#F4F6F1]/70' : 'bg-[#A8E64C]/12 hover:bg-[#A8E64C]/22'
+                          }`}
+                        >
+                          <div className="font-bold text-[#123C2A] flex items-center gap-1.5">
+                            {!n.isRead && <span className="h-2 w-2 rounded-full bg-[#399918] shrink-0" />}
+                            <span>{n.title}</span>
+                          </div>
+                          <div className="text-[11px] text-[#556058] mt-0.5 line-clamp-2">{n.message}</div>
+                        </button>
+                      ))
+                    )}
+                  </div>
                 </div>
-              </div>
+              </>
             )}
           </div>
         </header>

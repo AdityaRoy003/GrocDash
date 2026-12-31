@@ -1,9 +1,9 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Provider, useDispatch } from 'react-redux';
+import { Provider, useDispatch, useSelector } from 'react-redux';
 import { ErrorBoundary, SplashLoader } from '@grocdash/ui';
-import { store, setUser, setCart, setLocation, clearUser } from './store';
+import { store, setUser, setCart, setLocation, clearUser, type RootState } from './store';
 import { api, disconnectSocket, setUnauthorizedHandler } from './lib/api';
 import { getGuestItems, toCartSummaryDTO } from './lib/guestCart';
 import { Layout } from './components/Layout';
@@ -65,7 +65,17 @@ function Bootstrap({ children }: { children: React.ReactNode }) {
 
     let hasSavedLocation = false;
     try {
-      hasSavedLocation = Boolean(localStorage.getItem('grocdash_location'));
+      const raw = localStorage.getItem('grocdash_location');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        // Heal stale cross-city ETA values (> 180 mins) saved before GPS guard fix
+        if (parsed?.eta?.estimatedMinutesMax > 180) {
+          localStorage.removeItem('grocdash_location');
+          hasSavedLocation = false;
+        } else {
+          hasSavedLocation = true;
+        }
+      }
     } catch {
       hasSavedLocation = false;
     }
@@ -96,6 +106,17 @@ function Bootstrap({ children }: { children: React.ReactNode }) {
 
 const ShopLayout = ({ children }: { children: React.ReactNode }) => <Layout>{children}</Layout>;
 
+function RootRoute() {
+  const { user, hydrated } = useSelector((s: RootState) => s.auth);
+  if (api.getToken() && !hydrated) {
+    return <SplashLoader subtitle="Everyday Essentials. Delivered Smarter." />;
+  }
+  if (user) {
+    return <Navigate to="/shop" replace />;
+  }
+  return <LandingPage />;
+}
+
 export function App() {
   return (
     <ErrorBoundary fallbackTitle="GrocDash ran into a display error">
@@ -106,7 +127,7 @@ export function App() {
               <Suspense fallback={<SplashLoader subtitle="Everyday Essentials. Delivered Smarter." />}>
                 <Routes>
                   {/* Public cinematic landing page & delivery partner recruitment portal */}
-                  <Route path="/" element={<LandingPage />} />
+                  <Route path="/" element={<RootRoute />} />
                   <Route path="/delivery-partner" element={<DeliveryPartnerInfoPage />} />
                   <Route path="/delivery-partner/apply" element={<DeliveryPartnerApplyPage />} />
                   <Route path="/delivery-partner/application-status" element={<ApplicationStatusPage />} />
